@@ -9,6 +9,7 @@ import {
 } from '@tailwindcss/node'
 import { clearRequireCache } from '@tailwindcss/node/require-cache'
 import { Scanner } from '@tailwindcss/oxide'
+import { obfuscate } from './obfuscate'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Environment, InternalResolveOptions, Plugin, ResolvedConfig } from 'vite'
@@ -327,6 +328,8 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
         rootsByEnv.delete(this.environment?.name ?? 'default')
       },
     },
+
+    obfuscate(),
   ] satisfies Plugin[]
 }
 
