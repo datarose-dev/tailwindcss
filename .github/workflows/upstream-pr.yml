@@ -1,0 +1,85 @@
+name: Open upstream pull request
+
+# Proposes a branch from this fork to tailwindlabs/tailwindcss.
+# Requires a repository secret named UPSTREAM_TOKEN: a personal access token
+# for an account that can open pull requests against the upstream repository.
+# Actions must be enabled for this fork before the workflow can run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch in this repository to propose upstream
+        required: true
+        type: string
+      title:
+        description: Pull request title
+        required: true
+        type: string
+      body:
+        description: Pull request body; defaults to the commit subjects on the branch
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+
+      - name: Check the branch
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+
+          if [ "$BRANCH" = "main" ]; then
+            echo "Refusing to open an upstream pull request from main." >&2
+            exit 1
+          fi
+
+          if ! git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "Branch $BRANCH is not pushed to origin." >&2
+            exit 1
+          fi
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_TOKEN }}
+          BRANCH: ${{ inputs.branch }}
+          TITLE: ${{ inputs.title }}
+          BODY: ${{ inputs.body }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "Missing the UPSTREAM_TOKEN secret." >&2
+            echo "Add a token that can open pull requests against tailwindlabs/tailwindcss." >&2
+            exit 1
+          fi
+
+          repo=tailwindlabs/tailwindcss
+          head="datarose-dev:$BRANCH"
+
+          existing=$(gh pr list --repo "$repo" --head "$head" --state open --json url --jq '.[0].url // empty')
+          if [ -n "$existing" ]; then
+            echo "A pull request for $head is already open: $existing"
+            exit 0
+          fi
+
+          if [ -z "${BODY:-}" ]; then
+            git fetch --no-tags origin main
+            BODY=$(git log --reverse --pretty='- %s' "origin/main..HEAD")
+          fi
+
+          if ! gh pr create --repo "$repo" --base main --head "$head" --title "$TITLE" --body "$BODY"; then
+            echo "Could not open the pull request automatically. Open it manually:" >&2
+            echo "https://github.com/$repo/compare/main...$head?expand=1" >&2
+            exit 1
+          fi
