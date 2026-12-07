@@ -12,6 +12,7 @@ import {
 import { type Candidate, type Variant } from './candidate'
 import { CompileAstFlags, type DesignSystem } from './design-system'
 import GLOBAL_PROPERTY_ORDER from './property-order'
+import { obfuscateClassName } from './obfuscate'
 import { asColor, type Utility } from './utilities'
 import { compare } from './utils/compare'
 import { escape } from './utils/escape'
@@ -155,7 +156,7 @@ export function compileAstNodes(
     }
   }[] = []
 
-  let selector = `.${escape(candidate.raw)}`
+  let selector = `.${escape(obfuscateClassName(candidate.raw))}`
 
   for (let nodes of asts) {
     let propertySort = getPropertySort(nodes)

@@ -5,6 +5,7 @@ import type { Candidate, CandidateModifier, NamedUtilityValue } from '../candida
 import { substituteFunctions } from '../css-functions'
 import * as CSS from '../css-parser'
 import type { DesignSystem } from '../design-system'
+import { obfuscateClassName } from '../obfuscate'
 import * as SelectorParser from '../selector-parser'
 import type { SourceLocation } from '../source-maps/source'
 import { withAlpha } from '../utilities'
@@ -648,7 +649,7 @@ function replaceNestedClassNameReferences(
       let selectorAst = SelectorParser.parse(node.selector)
       walk(selectorAst, (node) => {
         if (node.kind === 'selector' && node.value === `.${utilityName}`) {
-          node.value = `.${escape(rawCandidate)}`
+          node.value = `.${escape(obfuscateClassName(rawCandidate))}`
         }
       })
       node.selector = SelectorParser.toCss(selectorAst)
