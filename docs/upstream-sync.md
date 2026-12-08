@@ -4,16 +4,22 @@ The manually dispatched **Sync upstream** workflow prepares an inbound merge
 from `tailwindlabs/tailwindcss` into `master`. It does not merge the pull
 request automatically.
 
-The default target is the frozen `c2bfe3538e4b69762358c48b502a5449cf016872`
-baseline. Enter a different commit explicitly to sync a newer upstream point.
-There is no scheduled job, so withheld commits are not included automatically.
-The chosen commit must be in the fetched `upstream/main` history.
+The workflow initially defaults to the frozen
+`c2bfe3538e4b69762358c48b502a5449cf016872` baseline. Enter a different commit
+explicitly to sync a newer upstream point. The generated PR updates only
+`workflow_dispatch.inputs.target.default` to that resolved full commit SHA.
+After review and merge, the workflow's next default is therefore the newest
+accepted target. There is no scheduled job, so withheld commits are not
+included automatically. The chosen commit must be in fetched `upstream/main`
+history.
 
 The workflow fetches upstream `main` into `upstream/main` and advances the
 `upstream` mirror branch only by fast-forward, then creates
 `automation/upstream-sync` from current `master` and makes a normal
 merge commit. It restores `README.md`, `LICENSE`, and `.github/` from the
-pre-merge `master` commit. The upstream MIT notice is stored in
+pre-merge `master` commit, except that it updates only
+`.github/workflows/sync-upstream.yml`'s `workflow_dispatch.inputs.target.default`
+to the resolved target SHA. The upstream MIT notice is stored in
 `UPSTREAM-LICENSE`. It does not run scripts from fetched upstream content.
 Conflicts stop the run and report affected paths; resolve them separately
 before dispatching again.

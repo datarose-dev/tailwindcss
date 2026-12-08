@@ -21,6 +21,23 @@ setup() {
   printf 'repository README\n' > README.md
   printf 'repository license\n' > LICENSE
   printf 'repository workflow\n' > .github/workflow.yml
+  mkdir -p .github/workflows
+  cat > .github/workflows/sync-upstream.yml <<'EOF'
+name: Sync upstream
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Upstream commit"
+        default: c2bfe3538e4b69762358c48b502a5449cf016872 # sync target
+        type: string
+      unrelated:
+        default: keep-this
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+EOF
+  printf 'other protected file\n' > .github/keep.txt
   printf 'local base\n' > local.txt
   git add .
   git commit -qm repository-base
@@ -67,8 +84,8 @@ run() {
 }
 
 setup clean
-TARGET=$(upstream_commit "$TMP/clean" "printf 'changed\\n' > source.txt; printf 'fresh MIT\\n' > LICENSE; printf 'new\\n' > new.txt; rm .github/workflow.yml; printf 'new workflow\\n' > .github/added.yml")
-OUT=$(run "$TMP/clean" "$TARGET")
+CLEAN_TARGET=$(upstream_commit "$TMP/clean" "printf 'changed\\n' > source.txt; printf 'fresh MIT\\n' > LICENSE; printf 'new\\n' > new.txt; rm .github/workflow.yml; printf 'new workflow\\n' > .github/added.yml")
+OUT=$(run "$TMP/clean" "$CLEAN_TARGET")
 [[ "$OUT" == *'prepared=true'* ]] || fail 'clean sync output'
 [[ $(git -C "$TMP/clean/local" show HEAD^:README.md) == 'owned README' ]] || fail 'local ancestry'
 [[ $(git -C "$TMP/clean/local" show HEAD:README.md) == 'owned README' ]] || fail 'protected README'
@@ -77,11 +94,35 @@ OUT=$(run "$TMP/clean" "$TARGET")
 [[ ! -e "$TMP/clean/local/.github/added.yml" ]] || fail 'protected added file'
 [[ $(git -C "$TMP/clean/local" show HEAD:UPSTREAM-LICENSE) == 'fresh MIT' ]] || fail 'upstream MIT'
 [[ $(git -C "$TMP/clean/local" show HEAD:source.txt) == changed ]] || fail 'upstream source'
+WORKFLOW=$(git -C "$TMP/clean/local" show HEAD:.github/workflows/sync-upstream.yml)
+[[ "$WORKFLOW" == *"default: $CLEAN_TARGET"* ]] || fail 'sync target default not updated'
+[[ "$WORKFLOW" == *"default: $CLEAN_TARGET # sync target
+        type: string"* ]] || fail 'inline comment or following line damaged'
+[[ "$WORKFLOW" == *'default: keep-this'* ]] || fail 'unrelated workflow default changed'
+[[ "$WORKFLOW" == *'runs-on: ubuntu-latest'* ]] || fail 'unrelated workflow content changed'
+[[ $(git -C "$TMP/clean/local" show HEAD:.github/keep.txt) == 'other protected file' ]] || fail 'other protected file changed'
+
+setup equal-default
+TARGET=$(upstream_commit "$TMP/equal-default" "printf 'target\\n' > source.txt")
+git -C "$TMP/equal-default/local" fetch -q --no-tags upstream main:refs/remotes/upstream/main
+sed -i "s/default: c2bfe3538e4b69762358c48b502a5449cf016872 # sync target/default: $TARGET # sync target/" "$TMP/equal-default/local/.github/workflows/sync-upstream.yml"
+git -C "$TMP/equal-default/local" add .github/workflows/sync-upstream.yml
+git -C "$TMP/equal-default/local" commit -qm pre-set-target-default
+WORKFLOW_BEFORE=$(git -C "$TMP/equal-default/local" show HEAD:.github/workflows/sync-upstream.yml)
+OUT=$(run "$TMP/equal-default" "$TARGET")
+[[ "$OUT" == *'prepared=true'* ]] || fail 'equal-default sync failed'
+[[ $(git -C "$TMP/equal-default/local" show HEAD:.github/workflows/sync-upstream.yml) == "$WORKFLOW_BEFORE" ]] || fail 'equal target default bytes changed'
 
 BEFORE_NOOP=$(git -C "$TMP/clean/local" rev-parse HEAD)
-OUT=$(run "$TMP/clean" "$TARGET")
+OUT=$(run "$TMP/clean" "$CLEAN_TARGET")
 [[ "$OUT" == *'prepared=false'* ]] || fail 'no-op'
 [[ $(git -C "$TMP/clean/local" rev-parse HEAD) == "$BEFORE_NOOP" ]] || fail 'no-op changed HEAD'
+
+setup main-input
+MAIN_TARGET=$(upstream_commit "$TMP/main-input" "printf 'main target\\n' > source.txt")
+OUT=$(run "$TMP/main-input" main)
+[[ "$OUT" == *'prepared=true'* ]] || fail 'main input did not prepare sync'
+[[ $(git -C "$TMP/main-input/local" show HEAD:.github/workflows/sync-upstream.yml) == *"default: $MAIN_TARGET"* ]] || fail 'main input default not resolved to SHA'
 
 setup conflict
 TARGET=$(upstream_commit "$TMP/conflict" "printf 'upstream conflict\\n' > source.txt")

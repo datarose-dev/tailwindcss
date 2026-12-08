@@ -72,6 +72,62 @@ for path in "${PROTECTED[@]}"; do
     git checkout "$BASE" -- "$path"
   fi
 done
+if [ -f .github/workflows/sync-upstream.yml ]; then
+  if ! python3 - .github/workflows/sync-upstream.yml "$TARGET_SHA" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+target = sys.argv[2]
+text = path.read_text()
+lines = text.splitlines(keepends=True)
+matches = []
+in_dispatch_target = False
+in_inputs = False
+in_target = False
+for index, line in enumerate(lines):
+    stripped = line.strip()
+    indent = len(line) - len(line.lstrip())
+    if stripped == "workflow_dispatch:":
+        in_dispatch_target = True
+        in_inputs = in_target = False
+    elif in_dispatch_target and indent <= 2 and stripped and not stripped.startswith("#"):
+        in_dispatch_target = False
+    if in_dispatch_target:
+        if indent == 4 and stripped == "inputs:":
+            in_inputs, in_target = True, False
+        elif in_inputs and indent == 6 and stripped.startswith("target:"):
+            in_target = True
+        elif in_target and indent == 8 and stripped.startswith("default:"):
+            matches.append(index)
+        elif in_target and indent <= 6 and stripped and not stripped.startswith("#"):
+            in_target = False
+
+if not matches:
+    raise SystemExit("error: sync-upstream workflow target.default is missing")
+if len(matches) != 1:
+    raise SystemExit("error: sync-upstream workflow target.default is ambiguous")
+index = matches[0]
+line = lines[index]
+prefix, value = line.split("default:", 1)
+ending = "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
+content = line[:-len(ending)] if ending else line
+value = content.split("default:", 1)[1]
+comment = re.search(r"\s+#.*$", value)
+suffix = comment.group(0) if comment else ""
+current = value[:comment.start()] if comment else value
+if current.strip().strip("\"'") != target:
+    lines[index] = f"{prefix}default: {target}{suffix}{ending}"
+    path.write_text("".join(lines))
+PY
+  then
+    git merge --abort
+    git switch -
+    exit 2
+  fi
+  git add -- .github/workflows/sync-upstream.yml
+fi
 if [ "$MERGE_STATUS" -ne 0 ]; then
   CONFLICTS=$(git diff --name-only --diff-filter=U || true)
   if [ -n "$CONFLICTS" ]; then
