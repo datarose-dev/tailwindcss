@@ -1,0 +1,70 @@
+name: Sync upstream
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Upstream commit (default: frozen baseline)"
+        required: false
+        default: c2bfe3538e4b69762358c48b502a5449cf016872
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Configure repository author
+        run: |
+          git config user.name "$(git log -1 --format=%an HEAD)"
+          git config user.email "$(git log -1 --format=%ae HEAD)"
+      - name: Skip when sync PR already exists
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+            --base master --head "$GITHUB_REPOSITORY_OWNER:automation/upstream-sync" \
+            --json number --jq 'length')
+          echo "exists=$([[ "$count" -gt 0 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Prepare merge
+        if: steps.existing.outputs.exists != 'true'
+        env:
+          TARGET: ${{ inputs.target }}
+        id: prepare
+        run: |
+          output=$(bash scripts/prepare-upstream-pr.sh "$TARGET")
+          printf '%s\n' "$output"
+          prepared=$(printf '%s\n' "$output" | sed -n 's/^prepared=//p')
+          echo "prepared=$prepared" >> "$GITHUB_OUTPUT"
+      - name: Push mirror and sync branch
+        if: steps.existing.outputs.exists != 'true' && steps.prepare.outputs.prepared == 'true'
+        run: |
+          git push origin refs/heads/upstream:refs/heads/upstream
+          remote_sha=$(git ls-remote origin refs/heads/automation/upstream-sync | cut -f1)
+          if [[ -n "$remote_sha" ]]; then
+            git push --force-with-lease="refs/heads/automation/upstream-sync:$remote_sha" origin refs/heads/automation/upstream-sync:refs/heads/automation/upstream-sync
+          else
+            git push origin refs/heads/automation/upstream-sync:refs/heads/automation/upstream-sync
+          fi
+      - name: Open pull request
+        if: steps.existing.outputs.exists != 'true' && steps.prepare.outputs.prepared == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr create --repo "$GITHUB_REPOSITORY" --base master \
+            --head automation/upstream-sync \
+            --title "Sync upstream Tailwind CSS" \
+            --body "Inbound sync from tailwindlabs/tailwindcss. Review upstream changes before merging."
