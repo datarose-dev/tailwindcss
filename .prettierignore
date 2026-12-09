@@ -1,6 +1,7 @@
 coverage/
 node_modules/
 pnpm-lock.yaml
+mise.toml
 target/
 crates/node/index.d.ts
 crates/node/index.js
