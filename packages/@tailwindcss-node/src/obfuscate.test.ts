@@ -21,9 +21,7 @@ describe('class obfuscation keys', () => {
     first.build(['p-4'])
     second.build(['p-4'])
 
-    expect(first.getObfuscateMapping().get('p-4')).toBe(
-      second.getObfuscateMapping().get('p-4'),
-    )
+    expect(first.getObfuscateMapping().get('p-4')).toBe(second.getObfuscateMapping().get('p-4'))
   })
 
   test('a random key produces different names', async () => {
@@ -33,9 +31,7 @@ describe('class obfuscation keys', () => {
     first.build(['p-4'])
     second.build(['p-4'])
 
-    expect(first.getObfuscateMapping().get('p-4')).not.toBe(
-      second.getObfuscateMapping().get('p-4'),
-    )
+    expect(first.getObfuscateMapping().get('p-4')).not.toBe(second.getObfuscateMapping().get('p-4'))
   })
 
   test('obfuscation is disabled when requested', async () => {

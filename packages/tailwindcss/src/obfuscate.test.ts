@@ -17,11 +17,14 @@ describe('class obfuscation', () => {
   })
 
   test('renames Tailwind utilities and custom classes with one mapping', async () => {
-    let compiler = await compile(input('@obfuscate "*";\n@layer components { .btn { color: red; } }'), {
-      obfuscate: {
-        map: (name) => `o-${name}`,
+    let compiler = await compile(
+      input('@obfuscate "*";\n@layer components { .btn { color: red; } }'),
+      {
+        obfuscate: {
+          map: (name) => `o-${name}`,
+        },
       },
-    })
+    )
 
     let css = compiler.build(['p-4', 'hover:bg-red-500'])
     let mapping = compiler.getObfuscateMapping()
@@ -36,7 +39,9 @@ describe('class obfuscation', () => {
 
   test('exclusions always win', async () => {
     let compiler = await compile(
-      input('@obfuscate "*";\n@obfuscate not ".js-*";\n@layer components { .js-hook { color: red; } }'),
+      input(
+        '@obfuscate "*";\n@obfuscate not ".js-*";\n@layer components { .js-hook { color: red; } }',
+      ),
       { obfuscate: { map: (name) => `o-${name}` } },
     )
 
@@ -72,16 +77,19 @@ describe('class obfuscation', () => {
   })
 
   test('the config file can enable and exclude', async () => {
-    let compiler = await compile(input('@config "./config.js";\n@layer components { .js-hook { color: red; } }'), {
-      obfuscate: { map: (name) => `o-${name}` },
-      async loadModule(id, base) {
-        return {
-          path: id,
-          base,
-          module: { obfuscate: { exclude: ['js-*'] } },
-        }
+    let compiler = await compile(
+      input('@config "./config.js";\n@layer components { .js-hook { color: red; } }'),
+      {
+        obfuscate: { map: (name) => `o-${name}` },
+        async loadModule(id, base) {
+          return {
+            path: id,
+            base,
+            module: { obfuscate: { exclude: ['js-*'] } },
+          }
+        },
       },
-    })
+    )
 
     let css = compiler.build(['p-4'])
 

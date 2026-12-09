@@ -919,9 +919,9 @@ export async function compileAst(
   }
 }
 
-export type { DecodedSourceMap }
 export { rewriteClassTokens } from './obfuscate'
 export type { ObfuscateConfig, ObfuscateMapper, ObfuscateOptions } from './obfuscate'
+export type { DecodedSourceMap }
 
 export async function compile(
   css: string,

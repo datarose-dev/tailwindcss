@@ -12,9 +12,9 @@ import { Scanner } from '@tailwindcss/oxide'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { rewriteClassAttributes } from './obfuscate'
 import type { Environment, InternalResolveOptions, Plugin, ResolvedConfig } from 'vite'
 import * as vite from 'vite'
+import { rewriteClassAttributes } from './obfuscate'
 
 const DEBUG = env.DEBUG
 const SPECIAL_QUERY_RE = /[?&](?:worker|sharedworker|raw|url)\b/
@@ -480,9 +480,7 @@ class Root {
     private customCssResolver: (id: string, base: string) => Promise<string | false | undefined>,
     private customJsResolver: (id: string, base: string) => Promise<string | false | undefined>,
     private obfuscateOption:
-      | false
-      | { key?: string; include?: string[]; exclude?: string[] }
-      | undefined,
+      false | { key?: string; include?: string[]; exclude?: string[] } | undefined,
     private onObfuscateMapping: (mapping: Map<string, string>) => void,
   ) {}
 
