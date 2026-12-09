@@ -10,3 +10,6 @@ crates/node/**/wasi-worker*.mjs
 crates/ignore/
 .next
 .fingerprint
+
+# Local agent planning files
+.planning/

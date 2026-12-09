@@ -632,9 +632,9 @@ test(
       `,
 
       // Never rerefenced, so should not be included
-      'src/my-plugin.js': css`
+      'src/my-plugin.js': ts`
         export default function ({ addBase }) {
-          addBase({ '.do-not-include-me': { 'color': 'red' } })
+          addBase({ '.do-not-include-me': { color: 'red' } })
         }
       `,
     },
