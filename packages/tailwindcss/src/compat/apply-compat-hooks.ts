@@ -43,12 +43,14 @@ export async function applyCompatibilityHooks({
   ast,
   loadModule,
   sources,
+  onConfig,
 }: {
   designSystem: DesignSystem
   base: string
   ast: AstNode[]
   loadModule: LoadModule
   sources: { base: string; pattern: string; negated: boolean }[]
+  onConfig?: (config: UserConfig) => void
 }) {
   let features = Features.None
   let pluginPaths: PluginPath[] = []
@@ -179,6 +181,10 @@ export async function applyCompatibilityHooks({
 
   // Keep loader callbacks out of the scope retained by the theme resolver.
   let [configs, pluginDetails] = await loadConfigsAndPlugins(loadModule, configPaths, pluginPaths)
+
+  for (let { config } of configs) {
+    onConfig?.(config)
+  }
 
   features |= upgradeToFullPluginSupport({
     designSystem,

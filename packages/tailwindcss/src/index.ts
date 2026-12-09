@@ -26,6 +26,13 @@ import { substituteFunctions } from './css-functions'
 import * as CSS from './css-parser'
 import { buildDesignSystem, type DesignSystem } from './design-system'
 import { createIncrementalBuild } from './incremental'
+import {
+  obfuscateSelectors,
+  parseObfuscateDirectives,
+  resolveObfuscation,
+  type ObfuscateConfig,
+  type ObfuscateMapper,
+} from './obfuscate'
 import { createSourceMap, type DecodedSourceMap } from './source-maps/source-map'
 import { Theme, ThemeOptions } from './theme'
 import { createCssUtility } from './utilities'
@@ -57,6 +64,16 @@ type CompileOptions = {
   base?: string
   from?: string
   polyfills?: Polyfills
+  obfuscate?: {
+    /**
+     * Explicitly enable or disable class name obfuscation. When omitted, the
+     * feature is enabled by `@obfuscate` or the `obfuscate` config option.
+     */
+    enabled?: boolean
+    include?: string[]
+    exclude?: string[]
+    map?: ObfuscateMapper
+  }
   loadModule?: (
     id: string,
     base: string,
@@ -138,6 +155,9 @@ export const enum Features {
 
   // `@theme` was used
   AtTheme = 1 << 6,
+
+  // `@obfuscate` or the `obfuscate` config option was used
+  Obfuscate = 1 << 7,
 }
 
 async function parseCss(
@@ -145,6 +165,7 @@ async function parseCss(
   {
     base = '',
     from,
+    obfuscate: obfuscateOption,
     loadModule = throwOnLoadModule,
     loadStylesheet = throwOnLoadStylesheet,
   }: CompileOptions = {},
@@ -166,6 +187,8 @@ async function parseCss(
   let inlineCandidates: string[] = []
   let ignoredCandidates: string[] = []
   let root = null as Root
+  let obfuscateConfigs: ObfuscateConfig[] = []
+  let obfuscateDirectives = parseObfuscateDirectives(ast)
 
   // Handle at-rules
   walk(ast, (node, _ctx) => {
@@ -306,6 +329,15 @@ async function parseCss(
       }
 
       return WalkAction.ReplaceSkip([])
+    }
+
+    // Apply `@obfuscate` at-rules
+    if (node.name === '@obfuscate') {
+      if (ctx.parent !== null) {
+        throw new Error('`@obfuscate` cannot be nested.')
+      }
+
+      return WalkAction.Replace([])
     }
 
     // Apply `@variant` at-rules
@@ -623,7 +655,22 @@ async function parseCss(
     ast,
     loadModule,
     sources,
+    onConfig(config) {
+      let obfuscate = (config as { obfuscate?: boolean | ObfuscateConfig }).obfuscate
+
+      if (obfuscate === true) {
+        obfuscateConfigs.push({})
+      } else if (obfuscate && typeof obfuscate === 'object') {
+        obfuscateConfigs.push(obfuscate)
+      }
+    },
   })
+
+  let obfuscation = resolveObfuscation(obfuscateOption, obfuscateDirectives, obfuscateConfigs)
+
+  if (obfuscation) {
+    features |= Features.Obfuscate
+  }
 
   for (let name of customVariants.keys()) {
     // Pre-register the variant to ensure its position in the variant list is
@@ -709,6 +756,7 @@ async function parseCss(
     utilitiesNode,
     features,
     inlineCandidates,
+    obfuscation,
   }
 }
 
@@ -720,8 +768,9 @@ export async function compileAst(
   root: Root
   features: Features
   build(candidates: readonly string[]): AstNode[]
+  getObfuscateMapping(): Map<string, string>
 }> {
-  let { designSystem, ast, sources, root, utilitiesNode, features, inlineCandidates } =
+  let { designSystem, ast, sources, root, utilitiesNode, features, inlineCandidates, obfuscation } =
     await parseCss(input, opts)
 
   if (process.env.NODE_ENV !== 'test') {
@@ -752,16 +801,27 @@ export async function compileAst(
   let { from, polyfills } = opts
 
   // Only compile, optimize and print the new utilities on each build.
-  let incremental = utilitiesNode
-    ? createIncrementalBuild(
-        ast,
-        utilitiesNode,
-        designSystem,
-        polyfills,
-        onInvalidCandidate,
-        !!from,
-      )
-    : null
+  // Class name obfuscation rewrites the final AST, so incremental compilation
+  // is disabled when it is enabled to avoid double-renaming cached nodes.
+  let incremental =
+    utilitiesNode && !obfuscation
+      ? createIncrementalBuild(
+          ast,
+          utilitiesNode,
+          designSystem,
+          polyfills,
+          onInvalidCandidate,
+          !!from,
+        )
+      : null
+
+  function finalize() {
+    if (obfuscation) {
+      obfuscateSelectors(ast, obfuscation)
+    }
+
+    return optimizeAst(ast, designSystem, polyfills)
+  }
 
   // Candidates that the incremental build hasn't seen yet
   let unseenCandidates: string[] = Array.from(allValidCandidates)
@@ -770,13 +830,16 @@ export async function compileAst(
     sources,
     root,
     features,
+    getObfuscateMapping() {
+      return new Map(obfuscation?.mapping ?? [])
+    },
     build(newRawCandidates: readonly string[]) {
       if (features === Features.None) {
         return input
       }
 
       if (!utilitiesNode) {
-        compiled ??= optimizeAst(ast, designSystem, polyfills)
+        compiled ??= finalize()
         return compiled
       }
 
@@ -806,7 +869,7 @@ export async function compileAst(
       // If no new candidates were added, we can return the original CSS. This
       // currently assumes that we only add new candidates and never remove any.
       if (!didChange) {
-        compiled ??= optimizeAst(ast, designSystem, polyfills)
+        compiled ??= finalize()
         return compiled
       }
 
@@ -842,7 +905,7 @@ export async function compileAst(
       // CSS. This currently assumes that we only add new ast nodes and never
       // remove any.
       if (!didAddExternalVariable && previousAstNodeCount === newNodes.length) {
-        compiled ??= optimizeAst(ast, designSystem, polyfills)
+        compiled ??= finalize()
         return compiled
       }
 
@@ -850,13 +913,15 @@ export async function compileAst(
 
       utilitiesNode.nodes = newNodes
 
-      compiled = optimizeAst(ast, designSystem, polyfills)
+      compiled = finalize()
       return compiled
     },
   }
 }
 
 export type { DecodedSourceMap }
+export { rewriteClassTokens } from './obfuscate'
+export type { ObfuscateConfig, ObfuscateMapper, ObfuscateOptions } from './obfuscate'
 
 export async function compile(
   css: string,
@@ -867,6 +932,7 @@ export async function compile(
   features: Features
   build(candidates: readonly string[]): string
   buildSourceMap(): DecodedSourceMap
+  getObfuscateMapping(): Map<string, string>
 }> {
   let ast = CSS.parse(css, { from: opts.from })
   let api = await compileAst(ast, opts)

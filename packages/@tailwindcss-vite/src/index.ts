@@ -9,8 +9,10 @@ import {
 } from '@tailwindcss/node'
 import { clearRequireCache } from '@tailwindcss/node/require-cache'
 import { Scanner } from '@tailwindcss/oxide'
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { rewriteClassAttributes } from './obfuscate'
 import type { Environment, InternalResolveOptions, Plugin, ResolvedConfig } from 'vite'
 import * as vite from 'vite'
 
@@ -24,6 +26,20 @@ export type PluginOptions = {
    * Optimize and minify the output CSS.
    */
   optimize?: boolean | { minify?: boolean }
+
+  /**
+   * Obfuscate class names in the generated CSS and in static markup.
+   *
+   * - `true`: use a random key for this build.
+   * - object: optionally set an explicit key and include/exclude patterns.
+   */
+  obfuscate?:
+    | boolean
+    | {
+        key?: string
+        include?: string[]
+        exclude?: string[]
+      }
 }
 
 function createCustomResolver(
@@ -73,6 +89,36 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
   let isSSR = false
   let shouldOptimize = true
   let minify = true
+
+  let obfuscateKey: string | undefined
+  if (opts.obfuscate) {
+    obfuscateKey =
+      typeof opts.obfuscate === 'object' && opts.obfuscate.key
+        ? opts.obfuscate.key
+        : randomBytes(16).toString('hex')
+  }
+
+  let obfuscateMapping = new Map<string, string>()
+
+  function resolveObfuscateOption() {
+    if (opts.obfuscate === undefined) {
+      return undefined
+    }
+
+    if (opts.obfuscate === false) {
+      return false
+    }
+
+    if (opts.obfuscate === true) {
+      return { key: obfuscateKey }
+    }
+
+    return {
+      key: obfuscateKey,
+      include: opts.obfuscate.include,
+      exclude: opts.obfuscate.exclude,
+    }
+  }
 
   function createRoot(env: Environment | null, id: string) {
     type ResolveFn = (id: string, base: string) => Promise<string | false | undefined>
@@ -173,6 +219,12 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
       config?.css.devSourcemap ?? false,
       customCssResolver,
       customJsResolver,
+      resolveObfuscateOption(),
+      (mapping) => {
+        for (let [from, to] of mapping) {
+          obfuscateMapping.set(from, to)
+        }
+      },
     )
   }
 
@@ -327,6 +379,30 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
         rootsByEnv.delete(this.environment?.name ?? 'default')
       },
     },
+
+    {
+      // Step 3: Rewrite static class attributes in HTML and emitted chunks
+      name: '@tailwindcss/vite:obfuscate',
+      apply: 'build',
+      enforce: 'post',
+
+      transformIndexHtml: {
+        order: 'post',
+        handler(html) {
+          if (obfuscateMapping.size === 0) return html
+          return rewriteClassAttributes(html, obfuscateMapping)
+        },
+      },
+
+      renderChunk(code) {
+        if (obfuscateMapping.size === 0) return null
+
+        let next = rewriteClassAttributes(code, obfuscateMapping)
+        if (next === code) return null
+
+        return { code: next, map: null }
+      },
+    },
   ] satisfies Plugin[]
 }
 
@@ -403,6 +479,11 @@ class Root {
     private enableSourceMaps: boolean,
     private customCssResolver: (id: string, base: string) => Promise<string | false | undefined>,
     private customJsResolver: (id: string, base: string) => Promise<string | false | undefined>,
+    private obfuscateOption:
+      | false
+      | { key?: string; include?: string[]; exclude?: string[] }
+      | undefined,
+    private onObfuscateMapping: (mapping: Map<string, string>) => void,
   ) {}
 
   // Generate the CSS for the root file. This can return false if the file is
@@ -472,6 +553,7 @@ class Root {
 
         customCssResolver: this.customCssResolver,
         customJsResolver: this.customJsResolver,
+        obfuscate: this.obfuscateOption,
       })
       await Promise.all(addBuildDependenciesPromises)
       DEBUG && I.end('Setup compiler')
@@ -574,6 +656,7 @@ class Root {
 
     DEBUG && I.start('Build CSS')
     let code = this.compiler.build([...this.candidates])
+    this.onObfuscateMapping(this.compiler.getObfuscateMapping())
     DEBUG && I.end('Build CSS')
 
     DEBUG && I.start('Build Source Map')
@@ -584,6 +667,10 @@ class Root {
       code,
       map,
     }
+  }
+
+  getObfuscateMapping() {
+    return this.compiler?.getObfuscateMapping() ?? new Map<string, string>()
   }
 
   private isTailwindRoot() {
