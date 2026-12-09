@@ -70,23 +70,21 @@ jobs:
       - name: Pack packages
         run: node scripts/pack-packages.mjs
 
+      - name: Keep only built platform packages
+        run: |
+          for tarball in dist/datarose-tailwindcss-oxide-*.tgz; do
+            case "$tarball" in
+              dist/datarose-tailwindcss-oxide-linux-x64-gnu.tgz | dist/datarose-tailwindcss-oxide-wasm32-wasi.tgz) ;;
+              *) rm -f "$tarball" ;;
+            esac
+          done
+
       - name: Upload npm tarballs
         uses: actions/upload-artifact@v4
         with:
           name: npm-package-tarballs
           path: dist/*.tgz
           if-no-files-found: error
-
-      - name: Keep only built platform packages
-        if: ${{ inputs.publish }}
-        run: |
-          for tarball in dist/datarose-tailwindcss-oxide-*.tgz; do
-            case "$tarball" in
-              dist/datarose-tailwindcss-oxide-[0-9]*.tgz) ;;
-              *-linux-x64-gnu-*.tgz | *-wasm32-wasi-*.tgz) ;;
-              *) rm -f "$tarball" ;;
-            esac
-          done
 
       - name: Publish npm packages
         if: ${{ inputs.publish }}

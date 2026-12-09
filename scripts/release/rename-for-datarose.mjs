@@ -62,20 +62,42 @@ let replacements = []
 for (let [from, to] of map) {
   let escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   replacements.push([
-    new RegExp(`(['"\`])${escaped}\\1`, 'g'),
-    (_, quote) => `${quote}${to}${quote}`,
+    new RegExp(`(['"\`])${escaped}(?=\\/|\\1)`, 'g'),
+    (_, quote) => `${quote}${to}`,
   ])
-  replacements.push([new RegExp(`(?<![\\w@/-])${escaped}(?![\\w/-])`, 'g'), to])
+  replacements.push([new RegExp(`(?<![\\w@/-])${escaped}(?=#)`, 'g'), to])
 }
 
-// Unscoped filter flags are not quoted and would not be caught consistently.
+// Handle unquoted YAML package keys and CLI filters without rewriting identifiers in source.
+for (let [from, to] of map) {
+  let escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  replacements.push([
+    new RegExp(`^(\\s*)${escaped}(:\\s)`, 'gm'),
+    (_, indent, colon) => `${indent}"${to}"${colon}`,
+  ])
+}
 replacements.push([/--filter=tailwindcss(?![\w-])/g, '--filter=@datarose/tailwindcss'])
+replacements.push([
+  /--filter=(@tailwindcss\/[a-z0-9-]+)/g,
+  (_, name) => `--filter=${map.get(name) ?? name}`,
+])
+
+// Keep every workspace manifest's npm provenance aligned with this publishing repository.
+replacements.push([
+  /"repository"\s*:\s*\{[^{}]*\}/g,
+  (repository) =>
+    repository.replace(
+      /("url"\s*:\s*")(?:git\+)?https:\/\/github\.com\/tailwindlabs\/tailwindcss\.git(")/,
+      '$1https://github.com/datarose-dev/tailwindcss.git$2',
+    ),
+])
 
 let changed = 0
 
 for (let file of execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0')) {
   if (!file) continue
   if (file.startsWith('playgrounds/')) continue
+  if (file === 'scripts/release/rename-for-datarose.mjs') continue
 
   let stat = lstatSync(file)
   if (!stat.isFile()) continue

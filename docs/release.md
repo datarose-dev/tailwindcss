@@ -23,6 +23,7 @@ The release tree is rewritten on the runner, not in `master`:
 - refuses to run on a dirty tracked tree;
 - only renames packages that exist in this workspace (`@tailwindcss/typography` and other external plugins stay unchanged);
 - rewrites imports, `workspace:` dependencies and filter flags;
+- rewrites package subpath imports and repository URLs while preserving relative paths and external plugin names;
 - removes `playgrounds/*` from the release workspace, because playgrounds depend on published upstream versions and are not released.
 
 Keeping the rename at release time means upstream merges only touch the script rule list when upstream adds a package.
@@ -38,7 +39,7 @@ Requirements:
 - The trusted publisher configuration expires if the first publish is not completed within two days of creating it.
 - A brand-new package needs one manual bootstrap publish (`npm login` and `npm publish`), because the trusted publisher setting lives on an existing package.
 
-The workflow publishes every remaining `dist/*.tgz` tarball. Before publishing it removes oxide platform tarballs other than the Linux x64 and WASM ones, because those were not built.
+The pack script removes package versions from tarball filenames. Before upload, the workflow keeps the oxide wrapper and only the exact Linux x64 and WASM platform tarballs; other platform builds are removed for both dry runs and publishes.
 
 ## Rust crates
 
