@@ -38,7 +38,7 @@ Requirements:
 - The trusted publisher configuration expires if the first publish is not completed within two days of creating it.
 - A brand-new package needs one manual bootstrap publish (`npm login` and `npm publish`), because the trusted publisher setting lives on an existing package.
 
-The workflow publishes every `dist/*.tgz` tarball. Only the Linux x64 and WASM oxide packages are built; publishing more platforms requires extending the Rust build matrix first.
+The workflow publishes every remaining `dist/*.tgz` tarball. Before publishing it removes oxide platform tarballs other than the Linux x64 and WASM ones, because those were not built.
 
 ## Rust crates
 

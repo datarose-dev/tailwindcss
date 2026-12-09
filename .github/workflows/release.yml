@@ -77,6 +77,17 @@ jobs:
           path: dist/*.tgz
           if-no-files-found: error
 
+      - name: Keep only built platform packages
+        if: ${{ inputs.publish }}
+        run: |
+          for tarball in dist/datarose-tailwindcss-oxide-*.tgz; do
+            case "$tarball" in
+              dist/datarose-tailwindcss-oxide-[0-9]*.tgz) ;;
+              *-linux-x64-gnu-*.tgz | *-wasm32-wasi-*.tgz) ;;
+              *) rm -f "$tarball" ;;
+            esac
+          done
+
       - name: Publish npm packages
         if: ${{ inputs.publish }}
         run: |
