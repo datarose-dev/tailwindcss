@@ -1,6 +1,7 @@
 coverage/
 node_modules/
 pnpm-lock.yaml
+mise.toml
 target/
 crates/node/index.d.ts
 crates/node/index.js
@@ -9,3 +10,6 @@ crates/node/**/wasi-worker*.mjs
 crates/ignore/
 .next
 .fingerprint
+
+# Local agent planning files
+.planning/

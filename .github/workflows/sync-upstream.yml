@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Upstream commit (default: frozen baseline)"
+        description: 'Upstream commit (default: frozen baseline)'
         required: false
         default: c2bfe3538e4b69762358c48b502a5449cf016872
         type: string
