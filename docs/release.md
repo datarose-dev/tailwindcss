@@ -29,14 +29,16 @@ Keeping the rename at release time means upstream merges only touch the script r
 
 ## Publishing
 
-npm publishing needs an `NPM_TOKEN` repository secret with publish rights for the `@datarose` scope. The workflow uses `pnpm publish` and publishes from:
+No long-lived npm token is required after bootstrap. The workflow uses npm Trusted Publishing (OIDC): `id-token: write`, `actions/setup-node` with `registry-url`, and `npm publish` for each packed tarball.
 
-- `./packages/*`
-- `./crates/node`
-- `./crates/node/npm/linux-x64-gnu`
-- `./crates/node/npm/wasm32-wasi`
+Requirements:
 
-Only the Linux x64 and WASM oxide packages are built by this workflow. Publishing more platforms requires extending the Rust build matrix first; do not publish empty platform packages.
+- npm CLI 11.5.1 or later and Node 22.14 or later. The workflow uses Node 24.
+- Every package must exist on npm and have a trusted publisher configured: package Settings → Trusted Publisher → GitHub Actions, organization/user `datarose-dev`, repository `tailwindcss`, workflow `release.yml`.
+- The trusted publisher configuration expires if the first publish is not completed within two days of creating it.
+- A brand-new package needs one manual bootstrap publish (`npm login` and `npm publish`), because the trusted publisher setting lives on an existing package.
+
+The workflow publishes every `dist/*.tgz` tarball. Only the Linux x64 and WASM oxide packages are built; publishing more platforms requires extending the Rust build matrix first.
 
 ## Rust crates
 
@@ -44,6 +46,7 @@ The npm job runs `pnpm run --filter ./crates/node build:platform`, so the Linux 
 
 ## Limitations
 
-- The workflow has not been executed in this repository; registry credentials are not configured.
+- The workflow has not been executed in this repository; trusted publishers are not configured on npm yet.
+- Publishing the first version of each package needs the manual bootstrap described above.
 - The release tree is disposable and is not committed back to `master`.
 - The npm tarballs are also uploaded as the `npm-package-tarballs` artifact when `publish` is false.

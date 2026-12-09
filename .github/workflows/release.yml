@@ -42,6 +42,13 @@ jobs:
           install: true
           cache: true
 
+      - name: Configure npm for trusted publishing
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
       - name: Add WASM target
         run: rustup target add wasm32-wasip1-threads
 
@@ -72,12 +79,9 @@ jobs:
 
       - name: Publish npm packages
         if: ${{ inputs.publish }}
-        run: >
-          pnpm
-          --filter './packages/*'
-          --filter './crates/node'
-          --filter './crates/node/npm/linux-x64-gnu'
-          --filter './crates/node/npm/wasm32-wasi'
-          publish --tag '${{ inputs.npm_tag }}' --no-git-checks
+        run: |
+          for tarball in dist/*.tgz; do
+            npm publish "$tarball" --tag '${{ inputs.npm_tag }}' --access public
+          done
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: true
