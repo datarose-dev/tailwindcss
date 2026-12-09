@@ -1,5 +1,6 @@
 import EnhancedResolve from 'enhanced-resolve'
 import { createJiti, type Jiti } from 'jiti'
+import { createHmac, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import path from 'node:path'
@@ -25,9 +26,62 @@ export interface CompileOptions {
   onDependency: (path: string) => void
   shouldRewriteUrls?: boolean
   polyfills?: Polyfills
+  obfuscate?: boolean | ObfuscateConfig
 
   customCssResolver?: Resolver
   customJsResolver?: Resolver
+}
+
+export type ObfuscateConfig = {
+  key?: string
+  include?: string[]
+  exclude?: string[]
+}
+
+function createObfuscateOptions(option: CompileOptions['obfuscate']) {
+  if (option === false) {
+    return { enabled: false as const }
+  }
+
+  let config: ObfuscateConfig = typeof option === 'object' && option !== null ? option : {}
+  let key = config.key ?? randomBytes(32).toString('hex')
+
+  let cache = new Map<string, string>()
+  let used = new Set<string>()
+
+  function map(className: string) {
+    let cached = cache.get(className)
+    if (cached !== undefined) {
+      return cached
+    }
+
+    let attempt = 0
+    let obfuscated: string
+
+    while (true) {
+      let input = attempt === 0 ? className : `${className}\0${attempt}`
+      let digest = createHmac('sha256', key).update(input).digest('hex')
+      obfuscated = `x${digest.slice(0, 10)}`
+
+      if (!used.has(obfuscated)) {
+        break
+      }
+
+      attempt++
+    }
+
+    used.add(obfuscated)
+    cache.set(className, obfuscated)
+
+    return obfuscated
+  }
+
+  return {
+    enabled: option === true || (typeof option === 'object' && option !== null) ? true : undefined,
+    include: config.include,
+    exclude: config.exclude,
+    map,
+  }
 }
 
 function createCompileOptions({
@@ -36,6 +90,7 @@ function createCompileOptions({
   polyfills,
   onDependency,
   shouldRewriteUrls,
+  obfuscate,
 
   customCssResolver,
   customJsResolver,
@@ -44,6 +99,7 @@ function createCompileOptions({
     base,
     polyfills,
     from,
+    obfuscate: createObfuscateOptions(obfuscate),
     async loadModule(id: string, base: string) {
       return loadModule(id, base, onDependency, customJsResolver)
     },

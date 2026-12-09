@@ -114,3 +114,8 @@ export interface UserConfig {
 export interface ResolvedConfig {
   experimental: Record<string, boolean>
 }
+
+// Class name obfuscation
+export interface UserConfig {
+  obfuscate?: boolean | { include?: string[]; exclude?: string[] }
+}
