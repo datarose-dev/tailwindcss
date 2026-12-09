@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish (for example 4.3.5 or 4.3.6-datarose.1)
+        required: true
+        type: string
+      npm_tag:
+        description: npm dist-tag
+        required: false
+        default: latest
+        type: string
+      publish:
+        description: Publish the packed npm packages
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  npm-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@v3
+        with:
+          install: true
+          cache: true
+
+      - name: Add WASM target
+        run: rustup target add wasm32-wasip1-threads
+
+      - name: Rewrite packages for the datarose scope
+        run: node scripts/release/rename-for-datarose.mjs
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Set version
+        run: pnpm run version-packages '${{ inputs.version }}'
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Build native oxide binding
+        run: pnpm run --filter ./crates/node build:platform
+
+      - name: Pack packages
+        run: node scripts/pack-packages.mjs
+
+      - name: Upload npm tarballs
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-package-tarballs
+          path: dist/*.tgz
+          if-no-files-found: error
+
+      - name: Publish npm packages
+        if: ${{ inputs.publish }}
+        run: >
+          pnpm
+          --filter './packages/*'
+          --filter './crates/node'
+          --filter './crates/node/npm/linux-x64-gnu'
+          --filter './crates/node/npm/wasm32-wasi'
+          publish --tag '${{ inputs.npm_tag }}' --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
