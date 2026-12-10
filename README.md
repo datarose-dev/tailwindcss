@@ -3,9 +3,9 @@
 > [!IMPORTANT]
 > This is not the official Tailwind CSS repository. Use [tailwindlabs/tailwindcss](https://github.com/tailwindlabs/tailwindcss) unless you specifically need the additions described here.
 
-`datarose/tailwindcss` is a patched distribution of [Tailwind CSS](https://tailwindcss.com/) 4.x. It keeps the upstream framework behavior and adds opt-in, build-time class name obfuscation for production builds.
+`datarose/tailwindcss` is a maintained downstream distribution of [Tailwind CSS](https://tailwindcss.com/) 4.x. It follows upstream releases and carries a small set of datarose-specific additions, currently opt-in build-time class name obfuscation and fork release automation.
 
-The source tree keeps the upstream package names so that inbound upstream changes merge cleanly. Release builds are rewritten and published under the `@datarose` npm scope, for example `@datarose/tailwindcss` and `@datarose/tailwindcss-vite`. When obfuscation is disabled, the generated output is the same as upstream.
+The fork is upstream-first: framework behavior, defaults, and output stay aligned, and every addition is documented in this README. When the current additions are disabled, the generated output matches upstream. The source tree keeps the upstream package names so that inbound upstream changes merge cleanly; release builds are rewritten and published under the `@datarose` npm scope, for example `@datarose/tailwindcss` and `@datarose/tailwindcss-vite`.
 
 Jump to [Get started](#get-started) for installation, or read [How it differs from upstream](#how-it-differs-from-upstream) first.
 
@@ -29,14 +29,17 @@ Jump to [Get started](#get-started) for installation, or read [How it differs fr
 
 ## How it differs from upstream
 
-| Area                  | Upstream Tailwind CSS            | This fork                                                                                 |
-| --------------------- | -------------------------------- | ----------------------------------------------------------------------------------------- |
-| Framework behavior    | Baseline                         | Unchanged; output is identical when obfuscation is disabled                               |
-| Class names in builds | Original utility names           | Opt-in rename of generated utilities, custom classes, and static class attributes         |
-| npm packages          | `tailwindcss`, `@tailwindcss/*`  | Released as `@datarose/tailwindcss`, `@datarose/tailwindcss-*`                            |
-| Source repository     | Official                         | Patched fork; upstream package names are kept in source                                   |
-| Releases              | Upstream release process         | Fork versioning, Linux x64 and WASM native builds, draft previews, npm Trusted Publishing |
-| Updates               | Upstream maintains the framework | Inbound sync from `tailwindlabs/tailwindcss`, reviewed through a pull request             |
+| Area                  | Upstream Tailwind CSS            | This fork                                                                                      |
+| --------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Framework behavior    | Baseline                         | Upstream baseline; identical output when the current additions are disabled                    |
+| Fork additions        | None                             | Currently class name obfuscation and fork release automation; further additions may come later |
+| Class names in builds | Original utility names           | Opt-in rename of generated utilities, custom classes, and static class attributes              |
+| npm packages          | `tailwindcss`, `@tailwindcss/*`  | Released as `@datarose/tailwindcss`, `@datarose/tailwindcss-*`                                 |
+| Source repository     | Official                         | Downstream fork; upstream package names are kept in source                                     |
+| Releases              | Upstream release process         | Fork versioning, Linux x64 and WASM native builds, draft previews, npm Trusted Publishing      |
+| Updates               | Upstream maintains the framework | Inbound sync from `tailwindlabs/tailwindcss`, reviewed through a pull request                  |
+
+Fork changes are kept opt-in where possible and documented here. The project continues to track upstream, so the baseline framework is expected to follow the latest synced upstream state; additions are reviewed separately from upstream code.
 
 Obfuscation is build-time deterrence, not a security boundary. See [Known issues and limitations](#known-issues-and-limitations) before relying on it.
 
