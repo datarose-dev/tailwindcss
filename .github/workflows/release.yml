@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - packages/@tailwindcss-standalone/scripts/build.ts
       - scripts/release/**
       - scripts/version-packages.mjs
       - scripts/pack-packages.mjs
