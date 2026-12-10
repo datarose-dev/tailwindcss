@@ -1,0 +1,269 @@
+name: Release
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packages/@tailwindcss-standalone/scripts/build.ts
+      - scripts/release/**
+      - scripts/version-packages.mjs
+      - scripts/pack-packages.mjs
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish (for example 4.3.5 or 4.3.6-datarose.1)
+        required: true
+        type: string
+      npm_tag:
+        description: npm dist-tag
+        required: false
+        default: latest
+        type: string
+      publish:
+        description: Publish the packed npm packages
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  npm-packages:
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@v5
+        with:
+          install: true
+          cache: true
+
+      - name: Configure npm for trusted publishing
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Add WASM target
+        run: rustup target add wasm32-wasip1-threads
+
+      - name: Rewrite packages for the datarose scope
+        run: node scripts/release/rename-for-datarose.mjs
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Set version
+        run: pnpm run version-packages "$RELEASE_VERSION"
+        env:
+          RELEASE_VERSION: ${{ inputs.version || '4.3.6-datarose.1' }}
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Build native oxide binding
+        run: pnpm run --filter ./crates/node build:platform
+
+      - name: Pack packages
+        run: node scripts/pack-packages.mjs
+
+      - name: Filter supported oxide archives
+        if: ${{ always() }}
+        run: |
+          for tarball in dist/datarose-tailwindcss-oxide-*.tgz; do
+            case "$tarball" in
+              dist/datarose-tailwindcss-oxide-linux-x64-gnu.tgz | dist/datarose-tailwindcss-oxide-wasm32-wasi.tgz) ;;
+              *) rm -f "$tarball" ;;
+            esac
+          done
+
+      - name: Upload npm tarballs
+        id: upload
+        uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: npm-package-tarballs
+          path: dist/*.tgz
+          if-no-files-found: warn
+
+      - name: Publish npm packages
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        run: |
+          for tarball in dist/*.tgz; do
+            npm publish "$tarball" --tag "$NPM_TAG" --access public
+          done
+        env:
+          NPM_TAG: ${{ inputs.npm_tag }}
+          NPM_CONFIG_PROVENANCE: true
+
+  draft-preview:
+    needs: npm-packages
+    if: >-
+      always() &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'workflow_dispatch' && !inputs.publish))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Download available tarballs
+        id: download
+        if: ${{ needs.npm-packages.outputs.artifact_id != '' }}
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: npm-package-tarballs
+          path: preview-assets
+
+      - name: Create draft preview
+        uses: actions/github-script@v9
+        env:
+          BUILD_RESULT: ${{ needs.npm-packages.result }}
+          ARTIFACT_DOWNLOAD_RESULT: ${{ steps.download.outcome }}
+          ARTIFACT_ID: ${{ needs.npm-packages.outputs.artifact_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        with:
+          script: |
+            const fs = require('fs')
+            const path = require('path')
+            const marker = '<!-- datarose:test-release:v1 -->'
+            const tag = `test-release-${context.runId}-${process.env.RUN_ATTEMPT}`
+            const files = []
+            const walk = (dir) => {
+              if (!fs.existsSync(dir)) return
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const file = path.join(dir, entry.name)
+                if (entry.isDirectory()) walk(file)
+                else if (entry.isFile() && entry.name.endsWith('.tgz')) files.push(file)
+              }
+            }
+            walk('preview-assets')
+            const assets = files.map(file => ({ file, name: path.basename(file), size: fs.statSync(file).size }))
+            const artifactId = Number(process.env.ARTIFACT_ID)
+            const artifactIdValid = process.env.ARTIFACT_ID === '' ||
+              (Number.isSafeInteger(artifactId) && artifactId > 0)
+            const hasArtifact = process.env.ARTIFACT_ID !== '' && artifactIdValid
+            const downloadFailed = hasArtifact && process.env.ARTIFACT_DOWNLOAD_RESULT !== 'success'
+            const noDownloadedFiles = hasArtifact && assets.length === 0
+            const success = process.env.BUILD_RESULT === 'success'
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            const transferStatus = !hasArtifact
+              ? 'No transport artifact was created.'
+              : downloadFailed
+                ? `Artifact ${artifactId} download failed; the artifact is retained.`
+                : noDownloadedFiles
+                  ? `Artifact ${artifactId} downloaded without archives; the artifact is retained.`
+                  : `Artifact ${artifactId} downloaded; retained until draft assets are verified.`
+            const body = [
+              marker,
+              success
+                ? 'Test draft preview. This release is not published.'
+                : 'Build failed or was cancelled. This informational draft may contain partial archives and is not installable.',
+              '',
+              `Build conclusion: ${process.env.BUILD_RESULT}`,
+              `Workflow run: ${runUrl}`,
+              `Archive transfer: ${transferStatus}`,
+              '',
+              assets.length
+              ? `Archives available for transfer (${assets.length}): ${assets.map(asset => asset.name).join(', ')}`
+              : 'No archives were produced or available for transfer.',
+              '',
+              'This draft exists for testing only. Do not publish it.'
+            ].join('\n')
+            const release = await github.rest.repos.createRelease({
+              ...context.repo,
+              tag_name: tag,
+              target_commitish: context.sha,
+              name: `Test draft ${context.runId}.${process.env.RUN_ATTEMPT}`,
+              body,
+              draft: true,
+              prerelease: true
+            })
+            let artifactStatus = hasArtifact ? 'retained pending verification' : 'not created'
+            const writeSummary = async () => {
+              await core.summary
+                .addHeading(`Test draft: ${release.data.html_url || tag}`)
+                .addLink(release.data.html_url || tag, release.data.html_url || runUrl)
+                .addList([
+                  `Build: ${process.env.BUILD_RESULT}`,
+                  `Archives: ${assets.length}`,
+                  `Artifact: ${artifactStatus}`
+                ])
+                .write()
+            }
+            if (downloadFailed || noDownloadedFiles) {
+              artifactStatus = `retained; ${transferStatus}`
+              await writeSummary()
+              core.setFailed(`Draft created; ${transferStatus}`)
+              return
+            }
+            if (!artifactIdValid || (success && (!hasArtifact || assets.length === 0))) {
+              artifactStatus = hasArtifact ? 'retained; no valid archives' : 'no valid artifact'
+              await writeSummary()
+              core.setFailed('Draft created; successful build has no valid artifact archives.')
+              return
+            }
+            try {
+              for (const asset of assets) {
+                await github.rest.repos.uploadReleaseAsset({
+                  ...context.repo,
+                  release_id: release.data.id,
+                  name: asset.name,
+                  data: fs.readFileSync(asset.file),
+                  headers: { 'content-type': 'application/gzip', 'content-length': asset.size }
+                })
+              }
+              const metadata = await github.rest.repos.getRelease({
+                ...context.repo,
+                release_id: release.data.id
+              })
+              if (
+                metadata.data.draft !== true ||
+                metadata.data.tag_name !== tag ||
+                !(metadata.data.body || '').includes(marker) ||
+                metadata.data.target_commitish !== context.sha
+              ) throw new Error('Draft metadata verification failed; retaining temporary artifact.')
+              const listed = await github.paginate(github.rest.repos.listReleaseAssets, {
+                ...context.repo,
+                release_id: release.data.id,
+                per_page: 100
+              })
+              const uploaded = listed.filter(asset => assets.some(expected =>
+                expected.name === asset.name && expected.size === asset.size))
+              const verified = uploaded.length === assets.length &&
+                assets.every(expected => uploaded.some(actual =>
+                  actual.name === expected.name && actual.size === expected.size))
+              if (assets.length && !verified) throw new Error('Draft asset verification failed; retaining temporary artifact.')
+              if (hasArtifact) {
+                try {
+                  await github.rest.actions.deleteArtifact({
+                    ...context.repo,
+                    artifact_id: artifactId
+                  })
+                  artifactStatus = 'deleted after asset verification'
+                } catch (error) {
+                  artifactStatus = 'retained; deletion failed'
+                  core.setFailed(`Draft assets verified; artifact deletion failed and artifact remains. ${error.message}`)
+                }
+              }
+              await writeSummary()
+            } catch (error) {
+              artifactStatus = hasArtifact ? 'retained; draft verification failed' : 'none'
+              await writeSummary()
+              core.setFailed(`Draft created; metadata/assets were not verified. ${hasArtifact ? 'Artifact retained.' : 'No artifact existed.'} ${error.message}`)
+            }

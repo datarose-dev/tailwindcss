@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import corePackage from '../../tailwindcss/package.json'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
@@ -75,6 +76,12 @@ for (let { target, name } of builds) {
       {
         name: 'tailwindcss-plugin',
         setup(build) {
+          build.onResolve({ filter: /^tailwindcss(?:\/.*)?$/ }, ({ path: importPath }) => ({
+            path: Bun.resolveSync(
+              importPath.replace(/^tailwindcss/, corePackage.name),
+              path.resolve(__dirname, '..'),
+            ),
+          }))
           build.onLoad({ filter: /tailwindcss-oxide\.wasi\.cjs$/ }, async (args) => {
             return { contents: '' }
           })
