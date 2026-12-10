@@ -57,9 +57,10 @@ No long-lived npm token is required after bootstrap. The workflow uses npm Trust
 Requirements:
 
 - npm CLI 11.5.1 or later and Node 22.14 or later. The workflow uses Node 24.
-- Every package must exist on npm and have a trusted publisher configured: package Settings → Trusted Publisher → GitHub Actions, organization/user `datarose-dev`, repository `tailwindcss`, workflow `release.yml`.
-- The trusted publisher configuration expires if the first publish is not completed within two days of creating it.
-- A brand-new package needs one manual bootstrap publish (`npm login` and `npm publish`), because the trusted publisher setting lives on an existing package.
+- The 12 packages in the current release already exist on npm and have a trusted publisher configured: package Settings → Trusted Publisher → GitHub Actions, organization/user `datarose-dev`, repository `tailwindcss`, workflow `release.yml`.
+- A package added later needs one manual bootstrap publish (`npm login` and `npm publish`) before its trusted publisher can be configured; the trusted publisher configuration expires if the first publish is not completed within two days of creating it.
+
+The first release, `4.3.6-datarose.1`, was published manually on 2026-12-10 and trusted publishers were configured for all 12 packages. The OIDC publish path has not yet been exercised by a real release. npm does not allow deleting the `latest` tag, so it points at this prerelease until a stable release supersedes it.
 
 The pack script removes package versions from tarball filenames. Before upload, the workflow keeps the oxide wrapper and only the exact Linux x64 and WASM platform tarballs; other platform builds are removed for both dry runs and publishes.
 
@@ -69,7 +70,7 @@ The npm job runs `pnpm run --filter ./crates/node build:platform`, so the Linux 
 
 ## Limitations
 
-- The nonpublishing build and packaging workflow passed in run [48524992091](https://github.com/datarose-dev/tailwindcss/actions/runs/48524992091). Draft creation, cleanup, and npm Trusted Publishing require separate live verification.
-- Publishing the first version of each package needs the manual bootstrap described above.
+- The nonpublishing build and packaging workflow and draft creation were verified in live runs. The OIDC publish path still requires a live verification.
+- npm does not allow removing the `latest` dist-tag, so the first prerelease remains on `latest` until a stable release is published.
 - The release tree is disposable and is not committed back to `master`.
 - Cargo publishing and published GitHub Releases are not automated. These drafts are test previews, not production releases.

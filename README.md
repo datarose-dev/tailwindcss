@@ -56,8 +56,8 @@ Obfuscation is build-time deterrence, not a security boundary. See [Known issues
 
 ## Get started
 
-> [!WARNING]
-> The `@datarose` packages are not published to npm yet. The commands below describe the intended package layout; the first release is planned as `4.3.6-datarose.1` under the `next` dist-tag.
+> [!NOTE]
+> The `@datarose` packages are published on npm. The first release is `4.3.6-datarose.1`. npm requires a `latest` tag, so it currently points at this prerelease until the first stable fork release; pin the exact version or use the `next` tag if that matters to you.
 
 The framework documentation at [tailwindcss.com](https://tailwindcss.com/docs) applies unchanged. Only the package names and the obfuscation options differ.
 
@@ -209,7 +209,7 @@ Fork versions follow the upstream `major.minor` line and add a fork-specific pre
 | First stable release, at the next upstream stable | `4.3.6`                        | `latest`     |
 | Later fork prerelease for that stable             | `4.3.7-datarose.1`             | `next`       |
 
-A version is never reused. The first planned release is `4.3.6-datarose.1` on the `next` tag; no stable `latest` release exists until the next upstream stable is adopted.
+A version is never reused. The first release is `4.3.6-datarose.1` on the `next` tag. Because npm does not allow deleting the `latest` tag, it points at this prerelease until the first stable fork release supersedes it.
 
 Release builds are produced by `.github/workflows/release.yml`. Pull requests from this repository that change the release scripts or the standalone build run a nonpublishing build and create a marked draft GitHub Release with the packed tarballs; failed builds still produce an informational draft with partial files. Actual npm publishing is a manual, non-default workflow dispatch that uses npm Trusted Publishing (OIDC) instead of a long-lived token.
 
@@ -229,7 +229,6 @@ See [docs/upstream-sync.md](docs/upstream-sync.md) for the exact behavior, confl
 - **Dynamic class expressions are not rewritten.** Values computed at runtime do not match the generated CSS unless they are excluded or written as static class lists.
 - **Attribute selectors are not rewritten.** `[class~="..."]` selectors and classes referenced only through DOM APIs keep the original names.
 - **A random key is per build.** Server-rendered and client-rendered output must share an explicit key.
-- **Packages are not on npm yet.** The first release still requires the documented bootstrap and Trusted Publisher setup.
 - **Native platform coverage is limited.** Only Linux x64 glibc and WASM `oxide` binaries are built.
 - **The release tree is disposable.** Rewriting for the `@datarose` scope happens on the runner and is never committed back to `master`.
 
@@ -255,7 +254,7 @@ Report a vulnerability in the fork's own code through the repository's **Securit
 
 ## License & Acknowledgments
 
-This repository is released under the [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE). The upstream Tailwind CSS MIT license notice is preserved in [UPSTREAM-LICENSE](UPSTREAM-LICENSE).
+This repository is released under the [GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)](LICENSE). The upstream Tailwind CSS MIT license notice is preserved in [UPSTREAM-LICENSE](UPSTREAM-LICENSE).
 
 This project would not exist without [Tailwind Labs](https://github.com/tailwindlabs) and the creators and contributors of [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss). The framework, its documentation, and most of this codebase are their work; this fork adds release tooling and opt-in build-time class obfuscation.
 
