@@ -1,18 +1,17 @@
 import { exec, execSync } from 'node:child_process'
 import fs from 'node:fs/promises'
-import { platform } from 'node:os'
 import path, { dirname } from 'node:path'
 import url from 'node:url'
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
 let root = path.resolve(__dirname, '..')
 
-let command = platform() === 'win32' ? 'cd' : 'pwd'
-let rawPaths = execSync(`pnpm --silent --filter=!./playgrounds/* -r exec ${command}`).toString()
-
-let paths = rawPaths
-  .trim()
-  .split(/\r?\n/)
+let paths = JSON.parse(execSync('pnpm --silent -r list --depth -1 --json').toString())
+  .map(({ path }) => path)
+  .filter((x) => {
+    let relative = path.relative(root, x)
+    return relative !== '' && !relative.startsWith(`playgrounds${path.sep}`)
+  })
   .map((x) => path.join(x, 'package.json'))
 
 let workspaces = new Map()
