@@ -41,18 +41,18 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Install tools
-        uses: jdx/mise-action@v3
+        uses: jdx/mise-action@v5
         with:
           install: true
           cache: true
 
       - name: Configure npm for trusted publishing
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
@@ -93,7 +93,7 @@ jobs:
 
       - name: Upload npm tarballs
         id: upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: ${{ always() }}
         with:
           name: npm-package-tarballs
@@ -124,14 +124,14 @@ jobs:
       - name: Download available tarballs
         id: download
         if: ${{ needs.npm-packages.outputs.artifact_id != '' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: npm-package-tarballs
           path: preview-assets
 
       - name: Create draft preview
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           BUILD_RESULT: ${{ needs.npm-packages.result }}
           ARTIFACT_DOWNLOAD_RESULT: ${{ steps.download.outcome }}
