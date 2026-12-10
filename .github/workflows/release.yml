@@ -1,6 +1,12 @@
 name: Release
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release/**
+      - scripts/version-packages.mjs
+      - scripts/pack-packages.mjs
   workflow_dispatch:
     inputs:
       version:
@@ -59,7 +65,9 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Set version
-        run: pnpm run version-packages '${{ inputs.version }}'
+        run: pnpm run version-packages "$RELEASE_VERSION"
+        env:
+          RELEASE_VERSION: ${{ inputs.version || '4.3.6-datarose.1' }}
 
       - name: Build
         run: pnpm run build
@@ -87,10 +95,11 @@ jobs:
           if-no-files-found: error
 
       - name: Publish npm packages
-        if: ${{ inputs.publish }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
         run: |
           for tarball in dist/*.tgz; do
-            npm publish "$tarball" --tag '${{ inputs.npm_tag }}' --access public
+            npm publish "$tarball" --tag "$NPM_TAG" --access public
           done
         env:
+          NPM_TAG: ${{ inputs.npm_tag }}
           NPM_CONFIG_PROVENANCE: true

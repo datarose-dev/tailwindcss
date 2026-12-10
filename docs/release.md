@@ -1,12 +1,20 @@
 # Release workflow
 
-`.github/workflows/release.yml` builds and optionally publishes the datarose-scoped fork. It is manual only (`workflow_dispatch`).
+`.github/workflows/release.yml` builds the datarose-scoped fork on pull requests and optionally publishes it through manual runs (`workflow_dispatch`).
+
+## Pull request dry runs
+
+Pull requests changing `.github/workflows/release.yml`, `scripts/release/**`, `scripts/version-packages.mjs`, or `scripts/pack-packages.mjs` run the shared build and packaging job with the fixed test version `4.3.6-datarose.1`. They build, pack, filter platform packages, and upload the `npm-package-tarballs` artifact, but never publish to npm.
+
+Manual runs require the workflow to exist on the repository's default branch before `workflow_dispatch` is available. The selected manual version remains configurable.
 
 ## Inputs
 
 - `version` — version written into every package (for example `4.3.6` or `4.3.6-datarose.1`).
 - `npm_tag` — npm dist-tag, default `latest`.
 - `publish` — when true, publishes the packed packages; when false, only uploads them as artifacts.
+
+For a prerelease such as `4.3.6-datarose.1`, set `npm_tag` to `next` manually; the default remains `latest`.
 
 ## Package names
 
