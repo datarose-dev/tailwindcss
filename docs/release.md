@@ -4,7 +4,13 @@
 
 ## Pull request dry runs
 
-Pull requests changing `.github/workflows/release.yml`, `scripts/release/**`, `scripts/version-packages.mjs`, or `scripts/pack-packages.mjs` run the shared build and packaging job with the fixed test version `4.3.6-datarose.1`. They build, pack, filter platform packages, and upload the `npm-package-tarballs` artifact, but never publish to npm.
+Pull requests changing `.github/workflows/release.yml`, `packages/@tailwindcss-standalone/scripts/build.ts`, `scripts/release/**`, `scripts/version-packages.mjs`, or `scripts/pack-packages.mjs` run the shared build and packaging job with the fixed test version `4.3.6-datarose.1`. They build, pack, and filter platform packages, but never publish to npm.
+
+Same-repository pull requests and manual runs with `publish: false` create one marked draft GitHub Release per workflow run attempt. The draft contains the available `.tgz` files and links to the build result. Failed builds still create an informational draft, with partial files if any exist; those files are not a complete installable release.
+
+The build job temporarily uploads `npm-package-tarballs` to transfer files to an isolated draft job. The draft job does not check out or execute pull request code. After verifying the draft and its attached filenames and sizes, it deletes that temporary artifact. If transfer or verification fails, the job reports a failure and retains the artifact to avoid losing the files. There is no separate retained artifact after a successful transfer, including for failed builds.
+
+Fork pull requests can build packages but do not create drafts: their tokens cannot write repository releases. Viewing drafts requires repository write access; a draft does not publish packages to a registry.
 
 Manual runs require the workflow to exist on the repository's default branch before `workflow_dispatch` is available. The selected manual version remains configurable.
 
@@ -12,9 +18,17 @@ Manual runs require the workflow to exist on the repository's default branch bef
 
 - `version` — version written into every package (for example `4.3.6` or `4.3.6-datarose.1`).
 - `npm_tag` — npm dist-tag, default `latest`.
-- `publish` — when true, publishes the packed packages; when false, only uploads them as artifacts.
+- `publish` — when true, publishes the packed packages to npm; when false, creates a test draft GitHub Release.
 
 For a prerelease such as `4.3.6-datarose.1`, set `npm_tag` to `next` manually; the default remains `latest`.
+
+## Cleaning up test drafts
+
+Run `.github/workflows/cleanup-test-releases.yml` manually. Its default `dry_run: true` lists matching drafts without deleting anything. Set `dry_run` to `false` to delete them.
+
+Cleanup only selects drafts with both the `<!-- datarose:test-release:v1 -->` body marker and a `test-release-<run-id>-<attempt>` tag. It rechecks each draft before deletion and removes an associated tag only when it still points to that draft's recorded commit. Published releases, ordinary version tags, and unmarked drafts are not selected. Missing tags are harmless: draft creation does not require an existing Git tag.
+
+There is no scheduled cleanup or age limit. Manual dispatch becomes available after this workflow exists on the default branch.
 
 ## Package names
 
@@ -55,7 +69,7 @@ The npm job runs `pnpm run --filter ./crates/node build:platform`, so the Linux 
 
 ## Limitations
 
-- The workflow has not been executed in this repository; trusted publishers are not configured on npm yet.
+- The nonpublishing build and packaging workflow passed in run [48524992091](https://github.com/datarose-dev/tailwindcss/actions/runs/48524992091). Draft creation, cleanup, and npm Trusted Publishing require separate live verification.
 - Publishing the first version of each package needs the manual bootstrap described above.
 - The release tree is disposable and is not committed back to `master`.
-- The npm tarballs are also uploaded as the `npm-package-tarballs` artifact when `publish` is false.
+- Cargo publishing and published GitHub Releases are not automated. These drafts are test previews, not production releases.
