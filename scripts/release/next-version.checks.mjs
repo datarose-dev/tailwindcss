@@ -28,6 +28,12 @@ test('increments prerelease sequences numerically and advances stable releases',
   )
 })
 
+test('selects the same unpublished datarose sequence on repeated attempts', async () => {
+  const fetchImpl = registry('4.3.6-datarose.1')
+  assert.equal((await resolveNextVersion({ fetchImpl })).version, '4.3.6-datarose.2')
+  assert.equal((await resolveNextVersion({ fetchImpl })).version, '4.3.6-datarose.2')
+})
+
 test('sorts unsorted stable and prerelease versions numerically', async () => {
   assert.equal(
     (await resolveNextVersion({ fetchImpl: registry('4.3.6-datarose.10', '4.3.6-datarose.9') }))

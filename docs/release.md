@@ -80,6 +80,14 @@ The first release, `4.3.6-datarose.1`, was published manually on 2026-12-10 and 
 
 The pack script removes package versions from tarball filenames. Before upload, the workflow keeps the oxide wrapper and only the exact Linux x64 and WASM platform tarballs; other platform builds are removed for both dry runs and publishes.
 
+### Failed and partial publishes
+
+The publisher uses explicit local tarball paths and publishes `@datarose/tailwindcss` last. The core package is the version resolver's completion marker: if publication stops before it, running the same release choices again selects the same unpublished version, including `4.3.6-datarose.2` after a failed first attempt.
+
+Each archive records the build's `GITHUB_SHA` as `gitHead`. A retry skips an existing package version only when its registry metadata matches that commit. A different or missing commit stops publication rather than accepting an unrelated immutable version. Resume a partial release from the same commit; changing the source requires resolving the existing package-version conflict first.
+
+Within one run, the publisher retries a missing package up to three times. It checks the registry after a failed command in case the upload succeeded despite the error. Registry verification failures and permanent authorization errors stop the run; retries do not bypass Trusted Publishing requirements. No workflow is dispatched automatically after a failed run.
+
 ## Rust crates
 
 The npm job runs `pnpm run --filter ./crates/node build:platform`, so the Linux x64 native `oxide` binding is built and packed into `@datarose/tailwindcss-oxide-linux-x64-gnu`. Crate names stay upstream-aligned, and `cargo publish` is not automated yet.
