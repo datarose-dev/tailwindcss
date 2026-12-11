@@ -18,10 +18,36 @@ if matches=$(git grep -nE '^(<<<<<<< |>>>>>>> )' -- . 2>/dev/null); then
   fail 'conflict markers found'
 fi
 
-# The root documentation, license and automation are entirely fork-owned.
-if ! git diff --quiet "$BASE" -- README.md LICENSE .github; then
-  git diff --stat "$BASE" -- README.md LICENSE .github >&2
+sync_workflow=.github/workflows/sync-upstream.yml
+protected=(README.md LICENSE .github ":(exclude)$sync_workflow")
+if ! git diff --quiet "$BASE" -- "${protected[@]}"; then
+  git diff --stat "$BASE" -- "${protected[@]}" >&2
   fail 'root README.md, LICENSE or .github changed'
+fi
+# The sync producer advances only workflow_dispatch.inputs.target.default.
+if ! git diff --quiet "$BASE" -- "$sync_workflow"; then
+  if [[ -n $(git diff --summary "$BASE" -- "$sync_workflow") ]] ||
+    ! python3 - "$BASE" "$sync_workflow" <<'PY'
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+base, path = sys.argv[1:]
+previous = subprocess.check_output(["git", "show", f"{base}:{path}"])
+current = Path(path).read_bytes()
+target_default = re.compile(
+    rb"(?m)^(on:\r?\n  workflow_dispatch:\r?\n    inputs:\r?\n      target:\r?\n"
+    rb"(?:        (?!default:)[^\r\n]*\r?\n)*        default: )"
+    rb"""(?:[0-9a-f]{40}|'[0-9a-f]{40}'|"[0-9a-f]{40}")(?![^\t \r\n])"""
+)
+before, before_count = target_default.subn(rb"\g<1><target>", previous)
+after, after_count = target_default.subn(rb"\g<1><target>", current)
+sys.exit(not (before_count == after_count == 1 and before == after))
+PY
+  then
+    fail "only the upstream target default may change in $sync_workflow"
+  fi
 fi
 
 # Package and crate documentation is fork-owned wherever the fork already has it.

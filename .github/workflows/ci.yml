@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Test upstream sync validator
+        run: bash scripts/tests/check-upstream-sync.sh
 
       - name: Install tools
         uses: jdx/mise-action@v3
