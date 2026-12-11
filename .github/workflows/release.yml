@@ -68,7 +68,7 @@ jobs:
           package-manager-cache: false
 
       - name: Test release version selection
-        run: node --test scripts/release/next-version.spec.mjs
+        run: node --test scripts/release/next-version.checks.mjs
 
       - name: Choose release version
         id: version
