@@ -18,7 +18,7 @@ Manual runs require the workflow to exist on the repository's default branch bef
 
 - `base_bump` — `none` (default), `patch`, `minor`, or `major`. Controls the numeric base independently of the release type.
 - `release_type` — `datarose` (default) or `stable`. Prereleases use `-datarose.N` and the npm `next` tag; stable versions have no suffix and use `latest`.
-- `publish` — when true, publishes the packed packages to npm; when false, creates a test draft GitHub Release.
+- `publish` — when true, publishes the packed packages to npm and then creates a versioned GitHub Release; when false, creates a test draft GitHub Release.
 
 No version string or npm tag needs to be typed. The resolver reads published versions of `@datarose/tailwindcss` from npm, not the upstream version in the source manifests or a dist-tag. It selects the highest stable or `-datarose.N` version and calculates the next version:
 
@@ -76,7 +76,7 @@ Requirements:
 - The 12 packages in the current release already exist on npm and have a trusted publisher configured: package Settings → Trusted Publisher → GitHub Actions, organization/user `datarose-dev`, repository `tailwindcss`, workflow `release.yml`.
 - A package added later needs one manual bootstrap publish (`npm login` and `npm publish`) before its trusted publisher can be configured; the trusted publisher configuration expires if the first publish is not completed within two days of creating it.
 
-The first release, `4.3.6-datarose.1`, was published manually on 2026-12-10 and trusted publishers were configured for all 12 packages. The OIDC publish path has not yet been exercised by a real release. npm does not allow deleting the `latest` tag, so it points at this prerelease until a stable release supersedes it.
+The first release, `4.3.6-datarose.1`, was published manually on 2026-12-10 and trusted publishers were configured for all 12 packages. A subsequent workflow run published `4.3.6-datarose.2` through OIDC. npm does not allow deleting the `latest` tag, so it still points at the first prerelease until a stable release supersedes it.
 
 The pack script removes package versions from tarball filenames. Before upload, the workflow keeps the oxide wrapper and only the exact Linux x64 and WASM platform tarballs; other platform builds are removed for both dry runs and publishes.
 
@@ -88,13 +88,21 @@ Each archive records the build's `GITHUB_SHA` as `gitHead`. A retry skips an exi
 
 Within one run, the publisher retries a missing package up to three times. It checks the registry after a failed command in case the upload succeeded despite the error. Registry verification failures and permanent authorization errors stop the run; retries do not bypass Trusted Publishing requirements. No workflow is dispatched automatically after a failed run.
 
+### GitHub Releases
+
+After npm publication succeeds, an isolated job transfers the same package archives to a GitHub Release tagged `v<version>` at the build commit. Versions with a prerelease suffix are marked as prereleases; stable versions are marked as stable releases.
+
+The job keeps the release as a draft until its assets are verified. It deletes the transport Actions artifact only after the release is published and verified. Transfer failures retain the artifact for recovery. Existing tags, releases and assets must match the expected source and contents; the job does not overwrite unrelated release data.
+
+This does not backfill releases from earlier workflow runs. The manual test-draft cleanup workflow does not select production version tags or releases.
+
 ## Rust crates
 
 The npm job runs `pnpm run --filter ./crates/node build:platform`, so the Linux x64 native `oxide` binding is built and packed into `@datarose/tailwindcss-oxide-linux-x64-gnu`. Crate names stay upstream-aligned, and `cargo publish` is not automated yet.
 
 ## Limitations
 
-- The nonpublishing build and packaging workflow and draft creation were verified in live runs. The OIDC publish path still requires a live verification.
+- The nonpublishing build, draft creation and npm OIDC publication were verified in live runs. Production GitHub Release transfer still requires live verification.
 - npm does not allow removing the `latest` dist-tag, so the first prerelease remains on `latest` until a stable release is published.
 - The release tree is disposable and is not committed back to `master`.
-- Cargo publishing and published GitHub Releases are not automated. These drafts are test previews, not production releases.
+- Cargo publishing is not automated. Test drafts remain separate from production GitHub Releases.

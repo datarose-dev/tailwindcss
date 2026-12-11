@@ -46,6 +46,7 @@ jobs:
   npm-packages:
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.version.outputs.version }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -72,6 +73,9 @@ jobs:
 
       - name: Test resumable package publication
         run: node --test scripts/release/publish-packages.checks.mjs
+
+      - name: Test production release publication
+        run: node --test scripts/release/production-release.checks.mjs
 
       - name: Choose release version
         id: version
@@ -286,4 +290,252 @@ jobs:
               artifactStatus = hasArtifact ? 'retained; draft verification failed' : 'none'
               await writeSummary()
               core.setFailed(`Draft created; metadata/assets were not verified. ${hasArtifact ? 'Artifact retained.' : 'No artifact existed.'} ${error.message}`)
+            }
+
+  production-release:
+    needs: npm-packages
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && needs.npm-packages.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Download published tarballs
+        id: download
+        if: ${{ needs.npm-packages.outputs.artifact_id != '' }}
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: npm-package-tarballs
+          path: release-assets
+
+      - name: Publish GitHub release
+        uses: actions/github-script@v9
+        env:
+          RELEASE_VERSION: ${{ needs.npm-packages.outputs.version }}
+          ARTIFACT_DOWNLOAD_RESULT: ${{ steps.download.outcome }}
+          ARTIFACT_ID: ${{ needs.npm-packages.outputs.artifact_id }}
+        with:
+          script: |
+            const fs = require('fs')
+            const path = require('path')
+            const crypto = require('crypto')
+            const marker = '<!-- datarose:production-release:v1 -->'
+            const version = process.env.RELEASE_VERSION || ''
+            const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            const artifactId = Number(process.env.ARTIFACT_ID)
+            const artifactIdValid = Number.isSafeInteger(artifactId) && artifactId > 0
+            const prerelease = version.includes('-')
+            const tag = `v${version}`
+            const files = []
+            const walk = (dir) => {
+              if (!fs.existsSync(dir)) return
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const file = path.join(dir, entry.name)
+                if (entry.isDirectory()) walk(file)
+                else if (entry.isFile() && entry.name.endsWith('.tgz')) files.push(file)
+              }
+            }
+            walk('release-assets')
+            const assets = files.map(file => {
+              const data = fs.readFileSync(file)
+              return {
+                file,
+                name: path.basename(file),
+                size: data.length,
+                digest: `sha256:${crypto.createHash('sha256').update(data).digest('hex')}`
+              }
+            })
+            const fail = (message) => {
+              core.setFailed(message)
+            }
+            if (!versionPattern.test(version)) {
+              fail(`No exact published version was provided; refusing to create a release. Artifact ${process.env.ARTIFACT_ID || '(none)'} retained.`)
+              return
+            }
+            if (!artifactIdValid) {
+              fail('No valid transport artifact id was provided; refusing to create a release. No artifact was deleted.')
+              return
+            }
+            if (process.env.ARTIFACT_DOWNLOAD_RESULT !== 'success') {
+              fail(`Artifact ${artifactId} download failed; refusing to create a release. The artifact is retained.`)
+              return
+            }
+            if (assets.length === 0) {
+              fail(`Artifact ${artifactId} contains no release archives; refusing to create a release. The artifact is retained.`)
+              return
+            }
+            const body = [
+              marker,
+              `Published from ${runUrl}.`,
+              '',
+              `Version: ${version}`,
+              `Source commit: ${context.sha}`,
+              '',
+              `Archives (${assets.length}): ${assets.map(asset => asset.name).join(', ')}`
+            ].join('\n')
+            const digestOf = (asset) =>
+              typeof asset.digest === 'string' && /^sha256:[0-9a-f]{64}$/.test(asset.digest)
+                ? asset.digest
+                : null
+            const listAssets = async (releaseId) =>
+              github.paginate(github.rest.repos.listReleaseAssets, {
+                ...context.repo,
+                release_id: releaseId,
+                per_page: 100
+              })
+            const assetState = async (releaseId) => {
+              const listed = await listAssets(releaseId)
+              const missing = []
+              const mismatched = []
+              for (const expected of assets) {
+                const matches = listed.filter(asset => asset.name === expected.name)
+                if (matches.length === 0) {
+                  missing.push(expected)
+                  continue
+                }
+                const actual = matches[0]
+                if (matches.length > 1) mismatched.push(`${expected.name} is duplicated`)
+                if (actual.size !== expected.size) mismatched.push(`${expected.name} size mismatch`)
+                const digest = digestOf(actual)
+                if (digest === null) mismatched.push(`${expected.name} has no verifiable digest`)
+                else if (digest !== expected.digest) mismatched.push(`${expected.name} digest mismatch`)
+              }
+              const unexpected = listed
+                .filter(asset => !assets.some(expected => expected.name === asset.name))
+                .map(asset => asset.name)
+              return { missing, mismatched, unexpected }
+            }
+            const verifyAssets = async (releaseId) => {
+              const state = await assetState(releaseId)
+              if (state.missing.length !== 0) {
+                throw new Error(`Release assets are incomplete: ${state.missing.map(asset => asset.name).join(', ')}`)
+              }
+              if (state.mismatched.length !== 0) {
+                throw new Error(`Release assets failed verification: ${state.mismatched.join('; ')}`)
+              }
+              if (state.unexpected.length !== 0) {
+                throw new Error(`Release has unrelated assets: ${state.unexpected.join(', ')}`)
+              }
+            }
+            const prepareAssets = async (releaseId) => {
+              const state = await assetState(releaseId)
+              if (state.mismatched.length !== 0) {
+                throw new Error(`Existing release assets do not match: ${state.mismatched.join('; ')}`)
+              }
+              if (state.unexpected.length !== 0) {
+                throw new Error(`Release has unrelated assets: ${state.unexpected.join(', ')}`)
+              }
+              for (const expected of state.missing) {
+                await github.rest.repos.uploadReleaseAsset({
+                  ...context.repo,
+                  release_id: releaseId,
+                  name: expected.name,
+                  data: fs.readFileSync(expected.file),
+                  headers: {
+                    'content-type': 'application/gzip',
+                    'content-length': expected.size
+                  }
+                })
+              }
+              await verifyAssets(releaseId)
+            }
+            const checkTag = async () => {
+              try {
+                const ref = await github.rest.git.getRef({
+                  ...context.repo,
+                  ref: `tags/${tag}`
+                })
+                if (ref.data.object.type !== 'commit' || ref.data.object.sha !== context.sha) {
+                  throw new Error(`Tag ${tag} does not point at source commit ${context.sha}`)
+                }
+                return true
+              } catch (error) {
+                if (error.status === 404) return false
+                throw error
+              }
+            }
+            const deleteArtifact = async () => {
+              await github.rest.actions.deleteArtifact({
+                ...context.repo,
+                artifact_id: artifactId
+              })
+            }
+            try {
+              let release = null
+              try {
+                release = (
+                  await github.rest.repos.getReleaseByTag({ ...context.repo, tag })
+                ).data
+              } catch (error) {
+                if (error.status !== 404) throw error
+              }
+              const tagExists = await checkTag()
+              if (release === null) {
+                if (tagExists) {
+                  throw new Error(`Tag ${tag} already exists without an owned release; refusing to overwrite it`)
+                }
+                if (assets.length === 0) throw new Error('No archives to attach')
+                release = (
+                  await github.rest.repos.createRelease({
+                    ...context.repo,
+                    tag_name: tag,
+                    target_commitish: context.sha,
+                    name: tag,
+                    body,
+                    draft: true,
+                    prerelease,
+                    make_latest: 'false'
+                  })
+                ).data
+                await prepareAssets(release.id)
+              } else {
+                if (!(release.body || '').includes(marker)) {
+                  throw new Error(`Release ${tag} is not owned by this workflow; refusing to modify it`)
+                }
+                if (release.target_commitish !== context.sha) {
+                  throw new Error(`Release ${tag} targets ${release.target_commitish}, not ${context.sha}`)
+                }
+                if (release.prerelease !== prerelease) {
+                  throw new Error(`Release ${tag} has a different prerelease identity`)
+                }
+                if (release.draft) {
+                  await prepareAssets(release.id)
+                } else {
+                  if (!tagExists) throw new Error(`Published release ${tag} has no matching tag`)
+                  await verifyAssets(release.id)
+                }
+              }
+              if (release.draft) {
+                release = (
+                  await github.rest.repos.updateRelease({
+                    ...context.repo,
+                    release_id: release.id,
+                    draft: false,
+                    prerelease,
+                    make_latest: prerelease ? 'false' : 'true'
+                  })
+                ).data
+              }
+              const published = (
+                await github.rest.repos.getRelease({
+                  ...context.repo,
+                  release_id: release.id
+                })
+              ).data
+              if (
+                published.draft !== false ||
+                published.tag_name !== tag ||
+                published.prerelease !== prerelease ||
+                published.target_commitish !== context.sha ||
+                !(published.body || '').includes(marker)
+              ) {
+                throw new Error('Published release metadata verification failed')
+              }
+              if (!(await checkTag())) throw new Error(`Published tag ${tag} is missing`)
+              await verifyAssets(release.id)
+              await deleteArtifact()
+            } catch (error) {
+              fail(`Release publication failed; artifact ${artifactId} retained. ${error.message}`)
             }
