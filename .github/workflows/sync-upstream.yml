@@ -66,5 +66,5 @@ jobs:
         run: |
           gh pr create --repo "$GITHUB_REPOSITORY" --base master \
             --head automation/upstream-sync \
-            --title "Sync upstream Tailwind CSS" \
+            --title "chore(sync): update Tailwind CSS from upstream" \
             --body "Inbound sync from tailwindlabs/tailwindcss. Review upstream changes before merging."
