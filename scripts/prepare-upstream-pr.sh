@@ -10,6 +10,11 @@ UPSTREAM_LICENSE=UPSTREAM-LICENSE
 
 cd "$(git rev-parse --show-toplevel)"
 BASE=$(git rev-parse --verify HEAD^{commit})
+# Package and crate README/LICENSE files are fork-owned. Restoring them from the
+# pre-merge commit keeps upstream documentation changes from conflicting the sync.
+while IFS= read -r path; do
+  PROTECTED+=("$path")
+done < <(git ls-tree -r --name-only "$BASE" -- packages crates | grep -E '(^|/)(README\.md|LICENSE)$' || true)
 if [ -n "$(git status --porcelain)" ]; then
   echo "error: working tree must be clean" >&2
   exit 1

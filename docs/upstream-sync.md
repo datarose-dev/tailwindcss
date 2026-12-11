@@ -16,8 +16,10 @@ history.
 The workflow fetches upstream `main` into `upstream/main` and advances the
 `upstream` mirror branch only by fast-forward, then creates
 `automation/upstream-sync` from current `master` and makes a normal
-merge commit. It restores `README.md`, `LICENSE`, and `.github/` from the
-pre-merge `master` commit, except that it updates only
+merge commit. It restores `README.md`, `LICENSE`, `.github/`, and every `README.md` and
+`LICENSE` under `packages/` and `crates/` from the pre-merge `master` commit.
+Upstream changes to those files are intentionally ignored; edit them in the fork.
+The one exception is that it updates only
 `.github/workflows/sync-upstream.yml`'s `workflow_dispatch.inputs.target.default`
 to the resolved target SHA. The upstream MIT notice is stored in
 `UPSTREAM-LICENSE`. It does not run scripts from fetched upstream content.
