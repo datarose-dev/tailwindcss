@@ -24,7 +24,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Verify upstream sync
+        if: github.event_name == 'pull_request' && (github.head_ref == 'automation/upstream-sync' || startsWith(github.head_ref, 'upstream/'))
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/check-upstream-sync.sh "$BASE_SHA"
+
       - name: Test upstream sync validator
         run: bash scripts/tests/check-upstream-sync.sh
 
