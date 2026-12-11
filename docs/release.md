@@ -4,7 +4,7 @@
 
 ## Pull request dry runs
 
-Pull requests changing `.github/workflows/release.yml`, `packages/@tailwindcss-standalone/scripts/build.ts`, `scripts/release/**`, `scripts/version-packages.mjs`, or `scripts/pack-packages.mjs` run the shared build and packaging job with the fixed test version `4.3.6-datarose.1`. They build, pack, and filter platform packages, but never publish to npm.
+Pull requests changing `.github/workflows/release.yml`, `packages/@tailwindcss-standalone/scripts/build.ts`, `scripts/release/**`, `scripts/version-packages.mjs`, or `scripts/pack-packages.mjs` run the shared build and packaging job with the next automatically calculated prerelease version. They build, pack, and filter platform packages, but never publish to npm.
 
 Same-repository pull requests and manual runs with `publish: false` create one marked draft GitHub Release per workflow run attempt. The draft contains the available `.tgz` files and links to the build result. Failed builds still create an informational draft, with partial files if any exist; those files are not a complete installable release.
 
@@ -12,15 +12,31 @@ The build job temporarily uploads `npm-package-tarballs` to transfer files to an
 
 Fork pull requests can build packages but do not create drafts: their tokens cannot write repository releases. Viewing drafts requires repository write access; a draft does not publish packages to a registry.
 
-Manual runs require the workflow to exist on the repository's default branch before `workflow_dispatch` is available. The selected manual version remains configurable.
+Manual runs require the workflow to exist on the repository's default branch before `workflow_dispatch` is available.
 
 ## Inputs
 
-- `version` — version written into every package (for example `4.3.6` or `4.3.6-datarose.1`).
-- `npm_tag` — npm dist-tag, default `latest`.
+- `base_bump` — `none` (default), `patch`, `minor`, or `major`. Controls the numeric base independently of the release type.
+- `release_type` — `datarose` (default) or `stable`. Prereleases use `-datarose.N` and the npm `next` tag; stable versions have no suffix and use `latest`.
 - `publish` — when true, publishes the packed packages to npm; when false, creates a test draft GitHub Release.
 
-For a prerelease such as `4.3.6-datarose.1`, set `npm_tag` to `next` manually; the default remains `latest`.
+No version string or npm tag needs to be typed. The resolver reads published versions of `@datarose/tailwindcss` from npm, not the upstream version in the source manifests or a dist-tag. It selects the highest stable or `-datarose.N` version and calculates the next version:
+
+| Highest published version | `base_bump` | `release_type` | Result              |
+| ------------------------- | ----------- | -------------- | ------------------- |
+| `4.3.6-datarose.1`        | `none`      | `datarose`     | `4.3.6-datarose.2`  |
+| `4.3.6-datarose.9`        | `none`      | `datarose`     | `4.3.6-datarose.10` |
+| `4.3.6-datarose.2`        | `none`      | `stable`       | `4.3.6`             |
+| `4.3.6`                   | `none`      | `datarose`     | `4.3.7-datarose.1`  |
+| `4.3.6-datarose.2`        | `patch`     | `datarose`     | `4.3.7-datarose.1`  |
+| `4.3.6-datarose.2`        | `minor`     | `datarose`     | `4.4.0-datarose.1`  |
+| `4.3.6-datarose.2`        | `major`     | `stable`       | `5.0.0`             |
+
+`none` plus `stable` fails if the highest published version is already stable; select a numeric bump instead. Registry errors or missing usable version metadata stop the run rather than guessing a version. Other prerelease suffixes, including bootstrap placeholders, are not release baselines.
+
+Dry runs do not reserve or advance a version. Repeated dry runs calculate the same version until a new package version is published. All packed packages receive the same calculated version. Run real releases sequentially from `master`; the workflow's existing concurrency group serializes runs on the same ref, not different refs. The resolver does not synchronize with upstream or decide whether its changes justify a patch, minor, or major bump.
+
+For example, after `4.3.6-datarose.1`, run **Release** on `master` with both choices at their defaults and `publish: false` to inspect `4.3.6-datarose.2`. Set `publish: true` only when ready to publish. Version strings in package manifests do not include a leading `v`.
 
 ## Cleaning up test drafts
 
