@@ -10,15 +10,24 @@ on:
       - scripts/pack-packages.mjs
   workflow_dispatch:
     inputs:
-      version:
-        description: Version to publish (for example 4.3.5 or 4.3.6-datarose.1)
-        required: true
-        type: string
-      npm_tag:
-        description: npm dist-tag
+      base_bump:
+        description: Base version bump
         required: false
-        default: latest
-        type: string
+        default: none
+        type: choice
+        options:
+          - none
+          - patch
+          - minor
+          - major
+      release_type:
+        description: Release channel
+        required: false
+        default: datarose
+        type: choice
+        options:
+          - datarose
+          - stable
       publish:
         description: Publish the packed npm packages
         required: false
@@ -58,6 +67,16 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
+      - name: Test release version selection
+        run: node --test scripts/release/next-version.spec.mjs
+
+      - name: Choose release version
+        id: version
+        run: node scripts/release/next-version.mjs
+        env:
+          BASE_BUMP: ${{ inputs.base_bump || 'none' }}
+          RELEASE_TYPE: ${{ inputs.release_type || 'datarose' }}
+
       - name: Add WASM target
         run: rustup target add wasm32-wasip1-threads
 
@@ -70,7 +89,7 @@ jobs:
       - name: Set version
         run: pnpm run version-packages "$RELEASE_VERSION"
         env:
-          RELEASE_VERSION: ${{ inputs.version || '4.3.6-datarose.1' }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
 
       - name: Build
         run: pnpm run build
@@ -107,7 +126,7 @@ jobs:
             npm publish "$tarball" --tag "$NPM_TAG" --access public
           done
         env:
-          NPM_TAG: ${{ inputs.npm_tag }}
+          NPM_TAG: ${{ steps.version.outputs.npm_tag }}
           NPM_CONFIG_PROVENANCE: true
 
   draft-preview:
