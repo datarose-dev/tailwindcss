@@ -70,6 +70,9 @@ jobs:
       - name: Test release version selection
         run: node --test scripts/release/next-version.checks.mjs
 
+      - name: Test resumable package publication
+        run: node --test scripts/release/publish-packages.checks.mjs
+
       - name: Choose release version
         id: version
         run: node scripts/release/next-version.mjs
@@ -121,11 +124,9 @@ jobs:
 
       - name: Publish npm packages
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
-        run: |
-          for tarball in dist/*.tgz; do
-            npm publish "$tarball" --tag "$NPM_TAG" --access public
-          done
+        run: node scripts/release/publish-packages.mjs
         env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
           NPM_TAG: ${{ steps.version.outputs.npm_tag }}
           NPM_CONFIG_PROVENANCE: true
 

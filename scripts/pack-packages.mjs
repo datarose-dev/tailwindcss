@@ -20,6 +20,10 @@ let workspaces = new Map()
 for (let path of paths) {
   let pkg = await fs.readFile(path, 'utf8').then(JSON.parse)
   if (pkg.private) continue
+  if (process.env.GITHUB_SHA) {
+    pkg.gitHead = process.env.GITHUB_SHA
+    await fs.writeFile(path, `${JSON.stringify(pkg, null, 2)}\n`)
+  }
   workspaces.set(pkg.name, {
     version: pkg.version ?? '',
     dir: dirname(path),
