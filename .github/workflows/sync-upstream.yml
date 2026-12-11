@@ -6,7 +6,7 @@ on:
       target:
         description: 'Upstream commit (default: frozen baseline)'
         required: false
-        default: c2bfe3538e4b69762358c48b502a5449cf016872
+        default: 4a74dde2ee972de7f58548ac6f8b626ffc19f002
         type: string
 
 permissions:
