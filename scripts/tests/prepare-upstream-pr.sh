@@ -9,8 +9,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 setup() {
   local n=$1
   mkdir -p "$TMP/$n/upstream" "$TMP/$n/local"
-  git -C "$TMP/$n/upstream" init -q -b main
-  git -C "$TMP/$n/local" init -q -b master
+  git -C "$TMP/$n/upstream" init -q -b main --object-format=sha1
+  git -C "$TMP/$n/local" init -q -b master --object-format=sha1
   for repo in "$TMP/$n/upstream" "$TMP/$n/local"; do
     git -C "$repo" config user.name 'Fixture Author'
     git -C "$repo" config user.email fixture@example.com
@@ -39,6 +39,11 @@ jobs:
 EOF
   printf 'other protected file\n' > .github/keep.txt
   printf 'local base\n' > local.txt
+  mkdir -p packages/example crates/example
+  printf 'local package readme\n' > packages/example/README.md
+  printf 'local package license\n' > packages/example/LICENSE
+  printf 'local crate readme\n' > crates/example/README.md
+  printf 'local crate license\n' > crates/example/LICENSE
   git add .
   git commit -qm repository-base
   cd "$TMP/$n/upstream"
@@ -47,6 +52,11 @@ EOF
   printf 'upstream license\n' > LICENSE
   printf 'upstream workflow\n' > .github/workflow.yml
   printf 'base\n' > source.txt
+  mkdir -p packages/example crates/example
+  printf 'upstream package readme\n' > packages/example/README.md
+  printf 'upstream package license\n' > packages/example/LICENSE
+  printf 'upstream crate readme\n' > crates/example/README.md
+  printf 'upstream crate license\n' > crates/example/LICENSE
   git add .
   git commit -qm upstream-base
   cd "$TMP/$n/local"
@@ -60,10 +70,14 @@ EOF
   printf 'owned README\n' > README.md
   printf 'owned license\n' > LICENSE
   printf 'owned workflow\n' > .github/workflow.yml
+  printf 'owned package readme\n' > packages/example/README.md
+  printf 'owned package license\n' > packages/example/LICENSE
+  printf 'owned crate readme\n' > crates/example/README.md
+  printf 'owned crate license\n' > crates/example/LICENSE
   git add .
   git commit -qm repository-customizations
   git remote add origin "$TMP/$n/origin.git"
-  git init -q --bare "$TMP/$n/origin.git"
+  git init -q --bare --object-format=sha1 "$TMP/$n/origin.git"
   git push -q origin master
   git fetch -q origin
   git branch upstream upstream/main
@@ -84,7 +98,7 @@ run() {
 }
 
 setup clean
-CLEAN_TARGET=$(upstream_commit "$TMP/clean" "printf 'changed\\n' > source.txt; printf 'fresh MIT\\n' > LICENSE; printf 'new\\n' > new.txt; rm .github/workflow.yml; printf 'new workflow\\n' > .github/added.yml")
+CLEAN_TARGET=$(upstream_commit "$TMP/clean" "printf 'changed\\n' > source.txt; printf 'fresh MIT\\n' > LICENSE; printf 'new\\n' > new.txt; rm .github/workflow.yml; printf 'new workflow\\n' > .github/added.yml; printf 'changed package readme\\n' > packages/example/README.md; printf 'changed package license\\n' > packages/example/LICENSE; printf 'changed crate readme\\n' > crates/example/README.md; printf 'changed crate license\\n' > crates/example/LICENSE; mkdir -p packages/newexample; printf 'new upstream readme\\n' > packages/newexample/README.md")
 OUT=$(run "$TMP/clean" "$CLEAN_TARGET")
 [[ "$OUT" == *'prepared=true'* ]] || fail 'clean sync output'
 [[ $(git -C "$TMP/clean/local" show HEAD^:README.md) == 'owned README' ]] || fail 'local ancestry'
@@ -101,6 +115,11 @@ WORKFLOW=$(git -C "$TMP/clean/local" show HEAD:.github/workflows/sync-upstream.y
 [[ "$WORKFLOW" == *'default: keep-this'* ]] || fail 'unrelated workflow default changed'
 [[ "$WORKFLOW" == *'runs-on: ubuntu-latest'* ]] || fail 'unrelated workflow content changed'
 [[ $(git -C "$TMP/clean/local" show HEAD:.github/keep.txt) == 'other protected file' ]] || fail 'other protected file changed'
+[[ $(git -C "$TMP/clean/local" show HEAD:packages/example/README.md) == 'owned package readme' ]] || fail 'protected package README'
+[[ $(git -C "$TMP/clean/local" show HEAD:packages/example/LICENSE) == 'owned package license' ]] || fail 'protected package LICENSE'
+[[ $(git -C "$TMP/clean/local" show HEAD:crates/example/README.md) == 'owned crate readme' ]] || fail 'protected crate README'
+[[ $(git -C "$TMP/clean/local" show HEAD:crates/example/LICENSE) == 'owned crate license' ]] || fail 'protected crate LICENSE'
+[[ $(git -C "$TMP/clean/local" show HEAD:packages/newexample/README.md) == 'new upstream readme' ]] || fail 'new upstream package README not imported'
 
 setup equal-default
 TARGET=$(upstream_commit "$TMP/equal-default" "printf 'target\\n' > source.txt")
@@ -138,4 +157,4 @@ OLDER=$(git -C "$TMP/rewind/local" rev-parse upstream/main^)
 git -C "$TMP/rewind/local" branch -f upstream "$TARGET"
 if run "$TMP/rewind" "$OLDER"; then fail 'mirror rewind accepted'; fi
 if run "$TMP/rewind" not-a-commit; then fail 'invalid target accepted'; fi
-echo 'PASS merge ancestry, protected tree, MIT refresh, no-op, source conflict, invalid target and rewind'
+echo 'PASS merge ancestry, protected tree including package docs, MIT refresh, no-op, source conflict, invalid target and rewind'
