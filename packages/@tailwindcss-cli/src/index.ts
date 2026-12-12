@@ -5,6 +5,7 @@ import { args, type Arg } from './utils/args'
 import * as build from './commands/build'
 import * as canonicalize from './commands/canonicalize'
 import { help } from './commands/help'
+import { resolveRoute } from './utils/command'
 
 const sharedOptions = {
   '--help': { type: 'boolean', description: 'Display usage information', alias: '-h' },
@@ -17,7 +18,12 @@ function buildUsage(command = 'tailwindcss') {
 function rootHelp({ invalid }: { invalid?: string } = {}) {
   help({
     invalid,
-    usage: [buildUsage('tailwindcss'), buildUsage('tailwindcss build'), canonicalize.usage()],
+    usage: [
+      buildUsage('tailwindcss'),
+      buildUsage('tailwindcss build'),
+      canonicalize.usage(),
+      'tailwindcss doctor [options…]',
+    ],
     options: { ...build.options(), ...sharedOptions },
   })
 }
@@ -26,8 +32,9 @@ async function run() {
   let argv = process.argv.slice(2)
   let command = argv[0]
   let rootFlags = args({ ...build.options(), ...sharedOptions }, argv)
+  let route = resolveRoute(command)
 
-  if (command === 'build') {
+  if (route === 'build') {
     let flags = args({ ...build.options(), ...sharedOptions }, argv.slice(1))
 
     if ((process.stdout.isTTY && argv.length === 1) || flags['--help']) {
@@ -42,7 +49,7 @@ async function run() {
     return
   }
 
-  if (command === 'canonicalize') {
+  if (route === 'canonicalize') {
     let result = await canonicalize.runCommandLine({ argv: argv.slice(1) })
 
     if (result.stdout.length > 0) {
@@ -57,12 +64,18 @@ async function run() {
     return
   }
 
+  if (route === 'doctor') {
+    let { runCli } = await import('@datarose/tailwindcss-doctor')
+    process.exitCode = await runCli(argv.slice(1))
+    return
+  }
+
   if ((process.stdout.isTTY && command === undefined) || rootFlags['--help']) {
     rootHelp()
     process.exit(0)
   }
 
-  if (command && !command.startsWith('-')) {
+  if (command && route === 'invalid') {
     rootHelp({ invalid: command })
     process.exit(1)
   }

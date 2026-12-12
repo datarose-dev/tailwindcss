@@ -13,6 +13,12 @@ CSS order decides that.
 npx @datarose/tailwindcss-doctor check --css src/app.css --content "src/**/*.{html,tsx}"
 ```
 
+The `@datarose/tailwindcss-cli` package wraps the same command:
+
+```sh
+pnpm exec tailwindcss doctor check --css src/app.css --content "src/**/*.{html,tsx}"
+```
+
 This package is part of the [datarose/tailwindcss](https://github.com/datarose-dev/tailwindcss)
 distribution. It tracks Tailwind CSS 4.x. See the
 [repository README](https://github.com/datarose-dev/tailwindcss#readme) for
@@ -21,6 +27,7 @@ installation, usage, versioning, and limitations.
 ## Usage
 
 ```text
+tailwindcss doctor check --css <file> --content <glob> [options]
 tailwind-doctor check --css <file> --content <glob> [options]
 
 Options:
@@ -40,6 +47,16 @@ tailwind-doctor check \
   --content "src/**/*.tsx" \
   --format text \
   --fail-on error
+```
+
+Run it from package scripts through the CLI wrapper, for example after `oxlint`:
+
+```json
+{
+  "scripts": {
+    "lint": "oxlint && tailwindcss doctor check --css src/app.css --content \"src/**/*.{html,tsx}\""
+  }
+}
 ```
 
 Text output uses `file:line`:
