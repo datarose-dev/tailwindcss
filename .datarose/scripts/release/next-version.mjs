@@ -1,3 +1,4 @@
+// Choose the next version from npm history and the requested bump, then set GITHUB_OUTPUT.
 import { appendFileSync } from 'node:fs'
 
 const registryURL = 'https://registry.npmjs.org/@datarose%2Ftailwindcss'

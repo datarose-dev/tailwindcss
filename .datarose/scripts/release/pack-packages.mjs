@@ -1,3 +1,4 @@
+// Pack every public workspace into flat .tgz archives under dist/.
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'

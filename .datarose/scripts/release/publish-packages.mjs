@@ -1,3 +1,4 @@
+// Publish the packed archives to npm and resume safely after a partial run.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
 import path from 'node:path'

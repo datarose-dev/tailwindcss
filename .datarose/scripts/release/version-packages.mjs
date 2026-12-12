@@ -1,3 +1,5 @@
+// Set every public workspace version explicitly.
+// Usage: node .datarose/scripts/release/version-packages.mjs <version>
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
