@@ -14,7 +14,7 @@
 # `git reset --hard pre-sync-<timestamp>`.
 set -euo pipefail
 
-PROTECTED=(README.md LICENSE)
+PROTECTED=(README.md LICENSE .github)
 UPSTREAM_LICENSE=UPSTREAM-LICENSE
 TARGET=${1:-upstream/main}
 
@@ -52,36 +52,40 @@ fi
 SHORT=$(git rev-parse --short "$TARGET_SHA")
 echo "syncing to $SHORT ($TARGET)"
 
-git branch -f upstream "$TARGET_SHA"
+git merge-base --is-ancestor "$TARGET_SHA" upstream/main || {
+  echo "error: target is not part of upstream/main" >&2
+  exit 1
+}
+if git show-ref --verify --quiet refs/heads/upstream &&
+  ! git merge-base --is-ancestor refs/heads/upstream "$TARGET_SHA"; then
+  echo "error: refusing to rewind upstream mirror branch" >&2
+  exit 1
+fi
 
 BACKUP_TAG="pre-sync-$(date -u +%Y%m%dT%H%M%SZ)"
 # A lightweight tag on purpose: `git tag` would honour tag.gpgSign and block on
 # an editor or a passphrase prompt.
-git update-ref "refs/tags/$BACKUP_TAG" "$(git rev-parse HEAD)"
+git update-ref "refs/tags/$BACKUP_TAG" "$(git rev-parse HEAD)" ""
 echo "backup tag: $BACKUP_TAG"
+git branch -f upstream "$TARGET_SHA"
 
-BEFORE=$(git rev-parse HEAD)
+if git merge-base --is-ancestor "$TARGET_SHA" HEAD; then
+  echo "already up to date at $SHORT"
+  exit 0
+fi
 
-set +e
-git merge --allow-unrelated-histories --no-edit upstream
-set -e
+if ! git merge --allow-unrelated-histories --no-commit --no-ff upstream; then
+  git rev-parse --verify --quiet MERGE_HEAD >/dev/null || exit 1
+fi
 
 # Restore our protected files from the pre-merge commit; `master` still points
 # at it, because the merge commit is created only below.
+# Drop any upstream .github/ tree; this repository keeps its own (or none).
 for path in "${PROTECTED[@]}"; do
-  if git cat-file -e "master:$path" 2>/dev/null; then
-    git checkout master -- "$path"
-  else
-    git rm -q --cached --ignore-unmatch "$path" >/dev/null 2>&1 || true
-    rm -f "$path"
+  if git cat-file -e "HEAD:$path" 2>/dev/null || git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
+    git restore --source=HEAD --staged --worktree -- "$path"
   fi
 done
-
-# Drop any upstream .github/ tree; this repository keeps its own (or none).
-if [ -d .github ] || git ls-files --cached .github | grep -q .; then
-  git rm -r -q --cached --ignore-unmatch .github >/dev/null 2>&1 || true
-  rm -rf .github
-fi
 
 # Keep upstream's MIT notice next to our own license.
 if git cat-file -e "upstream:LICENSE" 2>/dev/null; then
@@ -89,20 +93,13 @@ if git cat-file -e "upstream:LICENSE" 2>/dev/null; then
   git add "$UPSTREAM_LICENSE"
 fi
 
-if [ -f .git/MERGE_HEAD ]; then
-  UNRESOLVED=$(git diff --name-only --diff-filter=U)
-  if [ -n "$UNRESOLVED" ]; then
-    echo "upstream changed files that we also changed; resolve them by hand:" >&2
-    echo "$UNRESOLVED" >&2
-    echo "then finish with: git commit --no-edit -m 'Sync upstream $SHORT'" >&2
-    exit 2
-  fi
-  git commit --no-edit -m "Sync upstream $SHORT"
-elif ! git diff --cached --quiet; then
-  git commit --amend --no-edit
-elif [ "$(git rev-parse HEAD)" = "$BEFORE" ]; then
-  echo "already up to date at $SHORT"
-  exit 0
+UNRESOLVED=$(git diff --name-only --diff-filter=U)
+if [ -n "$UNRESOLVED" ]; then
+  echo "upstream changed files that we also changed; resolve them by hand:" >&2
+  echo "$UNRESOLVED" >&2
+  echo "then finish with: git commit --no-edit -m 'Sync upstream $SHORT'" >&2
+  exit 2
 fi
+git commit --no-edit -m "Sync upstream $SHORT"
 
 echo "master now includes upstream $SHORT"

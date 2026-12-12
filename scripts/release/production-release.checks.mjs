@@ -37,6 +37,16 @@ function inlineScript() {
 }
 
 const sha256 = (value) => `sha256:${createHash('sha256').update(value).digest('hex')}`
+const ownedDraft = (overrides = {}) => ({
+  id: 5,
+  tag_name: 'v4.3.6-datarose.2',
+  body: marker,
+  draft: true,
+  prerelease: true,
+  target_commitish: sourceSha,
+  html_url: 'https://github.test/release/5',
+  ...overrides,
+})
 
 function notFound() {
   return Object.assign(new Error('Not Found'), { status: 404 })
@@ -63,11 +73,6 @@ function harness(options = {}) {
   const github = {
     rest: {
       repos: {
-        getReleaseByTag: async (input) => {
-          calls.push(['getReleaseByTag', input.tag])
-          if (release === null || release.tag_name !== input.tag) throw notFound()
-          return { data: release }
-        },
         createRelease: async (input) => {
           calls.push(['createRelease', input])
           release = {
@@ -93,6 +98,12 @@ function harness(options = {}) {
         getRelease: async (input) => {
           calls.push(['getRelease', input.release_id])
           return { data: release }
+        },
+        listReleases: async (input) => {
+          calls.push(['listReleases', input.per_page])
+          return {
+            data: release ? [release, ...(options.duplicateRelease ? [{ ...release }] : [])] : [],
+          }
         },
         listReleaseAssets: async () => ({ data: assets }),
         uploadReleaseAsset: async (input) => {
@@ -125,7 +136,10 @@ function harness(options = {}) {
       },
     },
     paginate: async (method, input) => {
-      calls.push(['paginate', input.release_id, input.per_page])
+      calls.push([
+        method === github.rest.repos.listReleases ? 'paginateReleases' : 'paginateAssets',
+        input.per_page,
+      ])
       const response = await method(input)
       return response.data
     },
@@ -204,15 +218,7 @@ test('marks a stable release as latest', async () => {
 
 test('resumes a draft by reusing only matching archives', async () => {
   const setup = await run({
-    release: {
-      id: 5,
-      tag_name: 'v4.3.6-datarose.2',
-      body: marker,
-      draft: true,
-      prerelease: true,
-      target_commitish: sourceSha,
-      html_url: 'https://github.test/release/5',
-    },
+    release: ownedDraft(),
     tagExists: true,
     assets: [
       {
@@ -228,20 +234,46 @@ test('resumes a draft by reusing only matching archives', async () => {
   )
   assert.equal(calls(setup, 'updateRelease').length, 1)
   assert.equal(calls(setup, 'deleteArtifact').length, 1)
+  assert.equal(calls(setup, 'paginateReleases').length, 1)
   assert.equal(setup.failures.length, 0)
+})
+
+test('finds draft releases through the paginated releases endpoint', async () => {
+  const setup = await run({ release: ownedDraft(), tagExists: true })
+  assert.equal(calls(setup, 'paginateReleases').length, 1)
+  assert.equal(calls(setup, 'updateRelease').length, 1)
+  assert.equal(setup.failures.length, 0)
+})
+
+test('rejects ambiguous releases for the same tag', async () => {
+  const setup = await run({
+    release: ownedDraft(),
+    duplicateRelease: true,
+    tagExists: true,
+  })
+  assert.equal(calls(setup, 'createRelease').length, 0)
+  assert.equal(calls(setup, 'uploadReleaseAsset').length, 0)
+  assert.equal(calls(setup, 'updateRelease').length, 0)
+  assert.equal(calls(setup, 'deleteArtifact').length, 0)
+  assert.equal(setup.failures.length, 1)
+})
+
+test('downloads only the published artifact into a flat directory', () => {
+  const workflow = readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8')
+  const downloadStep = workflow.slice(
+    workflow.indexOf('  production-release:'),
+    workflow.indexOf('      - name: Publish GitHub release'),
+  )
+  assert.match(downloadStep, /artifact-ids: \$\{\{ needs\.npm-packages\.outputs\.artifact_id \}\}/)
+  assert.match(downloadStep, /merge-multiple: true/)
+  assert.doesNotMatch(downloadStep, /name: npm-package-tarballs/)
 })
 
 test('accepts an already published release without republishing it', async () => {
   const setup = await run({
-    release: {
-      id: 5,
-      tag_name: 'v4.3.6-datarose.2',
-      body: marker,
+    release: ownedDraft({
       draft: false,
-      prerelease: true,
-      target_commitish: sourceSha,
-      html_url: 'https://github.test/release/5',
-    },
+    }),
   })
   assert.equal(calls(setup, 'updateRelease').length, 0)
   assert.equal(calls(setup, 'uploadReleaseAsset').length, 0)
@@ -249,151 +281,105 @@ test('accepts an already published release without republishing it', async () =>
   assert.equal(setup.failures.length, 0)
 })
 
-test('rejects a release without the production marker', async () => {
-  const setup = await run({
-    release: {
-      id: 5,
-      tag_name: 'v4.3.6-datarose.2',
-      body: 'unrelated',
-      draft: true,
-      prerelease: true,
-      target_commitish: sourceSha,
-    },
-  })
-  assert.equal(calls(setup, 'createRelease').length, 0)
-  assert.equal(calls(setup, 'uploadReleaseAsset').length, 0)
-  assert.equal(calls(setup, 'updateRelease').length, 0)
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
-  assert.equal(setup.failures.length, 1)
-})
-
-test('rejects an existing tag that is not the source commit', async () => {
-  const setup = await run({
-    tagExists: true,
-    tagObject: { type: 'commit', sha: 'b'.repeat(40) },
-  })
-  assert.equal(calls(setup, 'createRelease').length, 0)
-  assert.equal(calls(setup, 'updateRelease').length, 0)
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
-  assert.equal(setup.failures.length, 1)
-})
-
-test('rejects a draft archive whose content does not match', async () => {
-  const setup = await run({
-    release: {
-      id: 5,
-      tag_name: 'v4.3.6-datarose.2',
-      body: marker,
-      draft: true,
-      prerelease: true,
-      target_commitish: sourceSha,
-    },
-    assets: [
+test('fails safely and retains the artifact on invalid input or release data', async () => {
+  const cases = [
+    ['unowned release', { release: ownedDraft({ body: 'unrelated' }) }],
+    [
+      'wrong source release',
+      { release: ownedDraft({ target_commitish: 'b'.repeat(40) }), tagExists: true },
+    ],
+    ['wrong source tag', { tagExists: true, tagObject: { type: 'commit', sha: 'b'.repeat(40) } }],
+    [
+      'mismatched asset digest',
       {
-        name: 'pkg-a.tgz',
-        size: Buffer.byteLength('contents-a'),
-        digest: `sha256:${'0'.repeat(64)}`,
+        release: ownedDraft(),
+        assets: [
+          {
+            name: 'pkg-a.tgz',
+            size: Buffer.byteLength('contents-a'),
+            digest: `sha256:${'0'.repeat(64)}`,
+          },
+        ],
       },
     ],
-  })
-  assert.equal(calls(setup, 'uploadReleaseAsset').length, 0)
-  assert.equal(calls(setup, 'updateRelease').length, 0)
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
-  assert.equal(setup.failures.length, 1)
-})
-
-test('rejects a draft archive without a verifiable digest', async () => {
-  const setup = await run({
-    release: {
-      id: 5,
-      tag_name: 'v4.3.6-datarose.2',
-      body: marker,
-      draft: true,
-      prerelease: true,
-      target_commitish: sourceSha,
-    },
-    assets: [
+    [
+      'missing asset digest',
       {
-        name: 'pkg-a.tgz',
-        size: Buffer.byteLength('contents-a'),
-        digest: null,
+        release: ownedDraft(),
+        assets: [{ name: 'pkg-a.tgz', size: Buffer.byteLength('contents-a'), digest: null }],
       },
     ],
-  })
-  assert.equal(calls(setup, 'uploadReleaseAsset').length, 0)
-  assert.equal(calls(setup, 'updateRelease').length, 0)
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
-  assert.equal(setup.failures.length, 1)
+    [
+      'wrong asset size',
+      {
+        release: ownedDraft(),
+        assets: [{ name: 'pkg-a.tgz', size: Buffer.byteLength('contents-a') + 1 }],
+      },
+    ],
+    [
+      'unrelated release asset',
+      {
+        release: ownedDraft(),
+        assets: [
+          {
+            name: 'unrelated.tgz',
+            size: Buffer.byteLength('other'),
+            digest: sha256('other'),
+          },
+        ],
+      },
+    ],
+    [
+      'duplicate release asset',
+      {
+        release: ownedDraft(),
+        assets: [
+          { name: 'pkg-a.tgz', size: Buffer.byteLength('contents-a') },
+          { name: 'pkg-a.tgz', size: Buffer.byteLength('contents-a') },
+        ],
+      },
+    ],
+    ['incomplete published release', { release: ownedDraft({ draft: false }), assets: [] }],
+    ['failed artifact download', { downloadResult: 'failure' }],
+    ['no archives', { archives: {} }],
+    ['missing version', { version: '' }],
+    ['missing artifact id', { artifactId: '' }],
+    ['failed upload', { uploadFail: true }, { createRelease: 1, uploadReleaseAsset: 1 }],
+    [
+      'failed publication',
+      { updateFail: true },
+      { createRelease: 1, uploadReleaseAsset: 2, updateRelease: 1 },
+    ],
+    [
+      'failed final verification',
+      { corruptAfterPublish: true },
+      { createRelease: 1, uploadReleaseAsset: 2, updateRelease: 1 },
+    ],
+  ]
+
+  for (const [name, options, expected = {}] of cases) {
+    const setup = await run(options)
+    assert.equal(setup.failures.length, 1, name)
+    for (const operation of [
+      'createRelease',
+      'uploadReleaseAsset',
+      'updateRelease',
+      'deleteArtifact',
+    ]) {
+      assert.equal(
+        calls(setup, operation).length,
+        expected[operation] ?? 0,
+        `${name}: ${operation}`,
+      )
+    }
+  }
 })
 
-test('rejects a published release with missing archives', async () => {
-  const setup = await run({
-    release: {
-      id: 5,
-      tag_name: 'v4.3.6-datarose.2',
-      body: marker,
-      draft: false,
-      prerelease: true,
-      target_commitish: sourceSha,
-    },
-    assets: [],
-  })
-  assert.equal(calls(setup, 'uploadReleaseAsset').length, 0)
-  assert.equal(calls(setup, 'updateRelease').length, 0)
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
-  assert.equal(setup.failures.length, 1)
-})
-
-test('does not create a release when the artifact download failed', async () => {
-  const setup = await run({ downloadResult: 'failure' })
-  assert.equal(calls(setup, 'createRelease').length, 0)
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
-  assert.equal(setup.failures.length, 1)
-})
-
-test('does not create a release without archives', async () => {
-  const setup = await run({ archives: {} })
-  assert.equal(calls(setup, 'createRelease').length, 0)
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
-  assert.equal(setup.failures.length, 1)
-})
-
-test('retains the artifact when an upload fails', async () => {
-  const setup = await run({ uploadFail: true })
-  assert.equal(calls(setup, 'updateRelease').length, 0)
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
-  assert.equal(setup.failures.length, 1)
-})
-
-test('retains the artifact when publication fails', async () => {
-  const setup = await run({ updateFail: true })
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
-  assert.equal(setup.failures.length, 1)
-})
-
-test('retains the artifact when final archive verification fails', async () => {
-  const setup = await run({ corruptAfterPublish: true })
-  assert.equal(calls(setup, 'updateRelease').length, 1)
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
-  assert.equal(setup.failures.length, 1)
-})
-
-test('reports retained artifact when deletion fails', async () => {
+test('reports artifact deletion failure after successful release verification', async () => {
   const setup = await run({ deleteFail: true })
+  assert.equal(calls(setup, 'createRelease').length, 1)
+  assert.equal(calls(setup, 'uploadReleaseAsset').length, 2)
   assert.equal(calls(setup, 'updateRelease').length, 1)
-  assert.equal(setup.failures.length, 1)
-})
-
-test('rejects a missing version before creating a release', async () => {
-  const setup = await run({ version: '' })
-  assert.equal(calls(setup, 'createRelease').length, 0)
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
-  assert.equal(setup.failures.length, 1)
-})
-
-test('rejects a missing artifact id before creating a release', async () => {
-  const setup = await run({ artifactId: '' })
-  assert.equal(calls(setup, 'createRelease').length, 0)
-  assert.equal(calls(setup, 'deleteArtifact').length, 0)
+  assert.equal(calls(setup, 'deleteArtifact').length, 1)
   assert.equal(setup.failures.length, 1)
 })

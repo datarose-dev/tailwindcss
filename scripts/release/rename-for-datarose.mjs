@@ -4,8 +4,7 @@
 // upstream merges stay conflict-free. Run on a clean checkout; the workflow
 // does this on a disposable runner.
 import { execFileSync } from 'node:child_process'
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { globSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
 
 let dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], {
   encoding: 'utf8',
@@ -16,34 +15,14 @@ if (dirty.trim()) {
 
 /** @returns {string[]} */
 function workspacePackages() {
-  let names = []
-  let roots = ['packages', 'crates/node', 'crates/node/npm']
-
   // The npm wrapper for the Rust crate lives at crates/node/package.json.
-  try {
-    let pkg = JSON.parse(readFileSync('crates/node/package.json', 'utf8'))
-    if (typeof pkg.name === 'string') names.push(pkg.name)
-  } catch {}
-
-  for (let root of roots) {
-    let entries
-    try {
-      entries = readdirSync(root, { withFileTypes: true })
-    } catch {
-      continue
-    }
-
-    for (let entry of entries) {
-      if (!entry.isDirectory()) continue
-      let manifest = join(root, entry.name, 'package.json')
-      try {
-        let pkg = JSON.parse(readFileSync(manifest, 'utf8'))
-        if (typeof pkg.name === 'string') names.push(pkg.name)
-      } catch {}
-    }
-  }
-
-  return names
+  const manifests = [
+    'crates/node/package.json',
+    ...globSync(['packages/*/package.json', 'crates/node/npm/*/package.json']),
+  ]
+  return manifests
+    .map((file) => JSON.parse(readFileSync(file, 'utf8')).name)
+    .filter((name) => name === 'tailwindcss' || name?.startsWith('@tailwindcss/'))
 }
 
 // Longest first so `@tailwindcss/oxide-linux-x64-gnu` wins over `@tailwindcss/oxide`.
