@@ -221,7 +221,7 @@ See [docs/release.md](docs/release.md) for the full process, bootstrap requireme
 
 The fork tracks `tailwindlabs/tailwindcss` through the manually dispatched **Sync upstream** workflow. It prepares a merge from a chosen upstream commit, opens a pull request against `master`, and leaves the merge to a reviewer. Merge the sync pull request with a merge commit, not a squash, so upstream history is preserved.
 
-The workflow restores `README.md`, `LICENSE`, and `.github/` from the fork's `master` before merging, so fork-specific documentation and automation are not overwritten. The upstream MIT license notice is stored in `UPSTREAM-LICENSE`.
+The workflow restores `README.md`, `LICENSE`, `.github/`, and `.datarose/` from the fork's `master` before merging, so fork-specific documentation and automation are not overwritten. Fork automation, its tests and the upstream script guard live in [`.datarose/`](.datarose/README.md). The upstream MIT license notice is stored in `UPSTREAM-LICENSE`.
 
 See [docs/upstream-sync.md](docs/upstream-sync.md) for the exact behavior, conflict handling, and local fixture tests.
 
