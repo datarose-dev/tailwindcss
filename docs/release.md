@@ -4,21 +4,30 @@
 
 ## Pull request dry runs
 
-Pull requests changing `.github/workflows/release.yml`, `packages/@tailwindcss-standalone/scripts/build.ts`, `.datarose/scripts/release/**`, or `.datarose/tests/**` run the shared build and packaging job with the next automatically calculated prerelease version. They build, pack, and filter platform packages, but never publish to npm.
+Pull requests changing the release workflow, preparation workflow, prepared-version record, release scripts, or standalone build run the shared build and packaging job. When a prepared version exists, they build that exact version. Before the first preparation, previews calculate the next prerelease in the disposable checkout. They never publish to npm.
 
-Same-repository pull requests and manual runs with `publish: false` create one marked draft GitHub Release per workflow run attempt. The draft contains the available `.tgz` files and links to the build result. Failed builds still create an informational draft, with partial files if any exist; those files are not a complete installable release.
+Manual runs on `master` with `publish: false` create one marked draft GitHub Release per workflow run attempt. The draft contains the available `.tgz` files and links to the build result. Failed builds still create an informational draft, with partial files if any exist; those files are not a complete installable release.
 
 The build job temporarily uploads `npm-package-tarballs` to transfer files to an isolated draft job. The draft job does not check out or execute pull request code. After verifying the draft and its attached filenames and sizes, it deletes that temporary artifact. If transfer or verification fails, the job reports a failure and retains the artifact to avoid losing the files. There is no separate retained artifact after a successful transfer, including for failed builds.
 
-Fork pull requests can build packages but do not create drafts: their tokens cannot write repository releases. Viewing drafts requires repository write access; a draft does not publish packages to a registry.
+All pull requests retain build artifacts in Actions. Only manual runs on `master` can create drafts. Viewing drafts requires repository write access; a draft does not publish packages to a registry.
 
 Manual runs require the workflow to exist on the repository's default branch before `workflow_dispatch` is available.
 
-## Inputs
+## Preparing a release
+
+Run **Prepare release** (`.github/workflows/prepare-release.yml`) manually on
+`master`. It opens one preparation PR with a `chore(release): <version>` commit,
+synchronized npm package versions, and a `release-version.json` record. Source
+package names stay upstream-aligned; `workspace:` dependencies stay workspace
+references and resolve to the synchronized versions when packed. The private root
+tooling package, playgrounds, integration fixtures, and internal example plugin
+are not release packages. Cargo versions are outside this npm release process.
+
+Preparation inputs:
 
 - `base_bump` — `none` (default), `patch`, `minor`, or `major`. Controls the numeric base independently of the release type.
 - `release_type` — `datarose` (default) or `stable`. Prereleases use `-datarose.N` and the npm `next` tag; stable versions have no suffix and use `latest`.
-- `publish` — when true, publishes the packed packages to npm and then creates a versioned GitHub Release; when false, creates a test draft GitHub Release.
 
 No version string or npm tag needs to be typed. The resolver reads published versions of `@datarose/tailwindcss` from npm, not the upstream version in the source manifests or a dist-tag. It selects the highest stable or `-datarose.N` version and calculates the next version:
 
@@ -34,9 +43,26 @@ No version string or npm tag needs to be typed. The resolver reads published ver
 
 `none` plus `stable` fails if the highest published version is already stable; select a numeric bump instead. Registry errors or missing usable version metadata stop the run rather than guessing a version. Other prerelease suffixes, including bootstrap placeholders, are not release baselines.
 
-Dry runs do not reserve or advance a version. Repeated dry runs calculate the same version until a new package version is published. All packed packages receive the same calculated version. Run real releases sequentially from `master`; the workflow's existing concurrency group serializes runs on the same ref, not different refs. The resolver does not synchronize with upstream or decide whether its changes justify a patch, minor, or major bump.
+Merge the preparation PR before publishing. **Release** has only the `publish`
+input: `false` (default) creates a test draft; `true` publishes to npm. Publication
+requires the committed preparation record and matching package versions, and runs
+only from `master`. It never calculates a new version or bumps manifests again.
 
-For example, after `4.3.6-datarose.1`, run **Release** on `master` with both choices at their defaults and `publish: false` to inspect `4.3.6-datarose.2`. Set `publish: true` only when ready to publish. Version strings in package manifests do not include a leading `v`.
+A PR opened using `GITHUB_TOKEN` does not automatically trigger other PR
+workflows. Run CI manually for the preparation branch when needed, and run a
+nonpublishing **Release** after merging to inspect its packages.
+The repository must allow GitHub Actions to create pull requests in
+**Settings → Actions → General → Workflow permissions**.
+
+Dry runs do not publish or advance the registry baseline. Repeated builds of a
+prepared commit use its recorded version. Run releases sequentially from
+`master`. The resolver does not synchronize with upstream or decide whether
+changes justify a patch, minor, or major bump.
+
+For example, after `4.3.6-datarose.1`, run **Prepare release** with both choices
+at their defaults. Review and merge its `4.3.6-datarose.2` PR. Run **Release**
+with `publish: false` to inspect that version, then `publish: true` when ready.
+Version strings in package manifests do not include a leading `v`.
 
 ## Cleaning up test drafts
 
@@ -68,6 +94,8 @@ Keeping the rename at release time means upstream merges only touch the script r
 
 ## Publishing
 
+If a preparation branch was pushed but PR creation failed, verify its diff and open a PR manually against `master`. Do not overwrite the branch.
+
 No long-lived npm token is required after bootstrap. The workflow uses npm Trusted Publishing (OIDC): `id-token: write`, `actions/setup-node` with `registry-url`, and `npm publish` for each packed tarball.
 
 Requirements:
@@ -76,19 +104,21 @@ Requirements:
 - The 12 packages in the current release already exist on npm and have a trusted publisher configured: package Settings → Trusted Publisher → GitHub Actions, organization/user `datarose-dev`, repository `tailwindcss`, workflow `release.yml`.
 - A package added later needs one manual bootstrap publish (`npm login` and `npm publish`) before its trusted publisher can be configured; the trusted publisher configuration expires if the first publish is not completed within two days of creating it.
 
-The first release, `4.3.6-datarose.1`, was published manually on 2026-12-10 and trusted publishers were configured for all 12 packages. A subsequent workflow run published `4.3.6-datarose.2` through OIDC. npm does not allow deleting the `latest` tag, so it still points at the first prerelease until a stable release supersedes it.
+The first release, `4.3.6-datarose.1`, was published manually on 2026-12-10 and trusted publishers were configured for all 12 packages. The OIDC publish path has not yet been exercised by a real release. npm does not allow deleting the `latest` tag, so it points at this prerelease until a stable release supersedes it.
 
 The pack script removes package versions from tarball filenames. Before upload, the workflow keeps the oxide wrapper and only the exact Linux x64 and WASM platform tarballs; other platform builds are removed for both dry runs and publishes.
 
 ### Failed and partial publishes
 
-The publisher uses explicit local tarball paths and publishes `@datarose/tailwindcss` last. The core package is the version resolver's completion marker: if publication stops before it, running the same release choices again selects the same unpublished version, including `4.3.6-datarose.2` after a failed first attempt.
+The publisher uses explicit local tarball paths and publishes `@datarose/tailwindcss` last. Retry **Release** from the same prepared commit after a failed or partial publish; the committed record keeps the version unchanged, including `4.3.6-datarose.2`. Do not prepare another release to retry the existing one. The core package remains the preparation resolver's registry baseline, so incomplete publication does not advance it.
 
 Each archive records the build's `GITHUB_SHA` as `gitHead`. A retry skips an existing package version only when its registry metadata matches that commit. A different or missing commit stops publication rather than accepting an unrelated immutable version. Resume a partial release from the same commit; changing the source requires resolving the existing package-version conflict first.
 
 Within one run, the publisher retries a missing package up to three times. It checks the registry after a failed command in case the upload succeeded despite the error. Registry verification failures and permanent authorization errors stop the run; retries do not bypass Trusted Publishing requirements. No workflow is dispatched automatically after a failed run.
 
 ### GitHub Releases
+
+Only the isolated npm job receives OIDC access. Both publishing jobs download the exact build artifact by ID. Protect `master` with required reviews and restrict workflow changes before enabling publication.
 
 After npm publication succeeds, an isolated job transfers the same package archives to a GitHub Release tagged `v<version>` at the build commit. Versions with a prerelease suffix are marked as prereleases; stable versions are marked as stable releases.
 
@@ -102,7 +132,7 @@ The npm job runs `pnpm run --filter ./crates/node build:platform`, so the Linux 
 
 ## Limitations
 
-- The nonpublishing build, draft creation and npm OIDC publication were verified in live runs. Production GitHub Release transfer still requires live verification.
+- The nonpublishing build and packaging workflow and draft creation were verified in live runs. The OIDC publish path still requires a live verification.
 - npm does not allow removing the `latest` dist-tag, so the first prerelease remains on `latest` until a stable release is published.
-- The release tree is disposable and is not committed back to `master`.
-- Cargo publishing is not automated. Test drafts remain separate from production GitHub Releases.
+- Package versions are committed through the preparation PR. Scope rewriting and build outputs remain disposable and are not committed back to `master`.
+- Cargo publishing is not automated.

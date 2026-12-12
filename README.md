@@ -211,11 +211,11 @@ Fork versions follow the upstream `major.minor` line and add a fork-specific pre
 
 A version is never reused. The first release is `4.3.6-datarose.1` on the `next` tag. Because npm does not allow deleting the `latest` tag, it points at this prerelease until the first stable fork release supersedes it.
 
-Release builds are produced by `.github/workflows/release.yml`. Pull requests from this repository that change the release scripts or the standalone build run a nonpublishing build and create a marked draft GitHub Release with the packed tarballs; failed builds still produce an informational draft with partial files. Actual npm publishing is a manual, non-default workflow dispatch that uses npm Trusted Publishing (OIDC) instead of a long-lived token.
+Release builds are produced by `.github/workflows/release.yml`. Pull requests from this repository that change the release scripts or the standalone build run a read-only build and retain the packed tarballs in Actions. Manual previews on `master` create marked draft GitHub Releases. Actual npm publishing is a manual, non-default workflow dispatch that uses npm Trusted Publishing (OIDC) instead of a long-lived token.
 
-The workflow calculates versions from the published fork versions. By default, it increments `datarose.N`; after a stable release, it starts the next patch's `datarose.1`. Choose the numeric base bump (`none`, `patch`, `minor`, or `major`) and release type (`datarose` or `stable`) separately. The npm tag follows the release type automatically; no version string is required.
+The **Prepare release** workflow calculates versions from the published fork versions and opens a `chore(release): <version>` PR with synchronized package versions. By default, it increments `datarose.N`; after a stable release, it starts the next patch's `datarose.1`. Choose the numeric base bump (`none`, `patch`, `minor`, or `major`) and release type (`datarose` or `stable`) separately. After merging that PR, run **Release** to build or publish the committed version without another bump. The npm tag follows the version automatically; no version string is required.
 
-See [docs/release.md](docs/release.md) for the full process, bootstrap requirements, and cleanup of test drafts. Rust crate publishing and published production GitHub Releases are not automated.
+See [docs/release.md](docs/release.md) for the full process, bootstrap requirements, and cleanup of test drafts. Successful npm publication triggers a verified GitHub Release. Rust crate publishing remains manual.
 
 ## Upstream sync
 
