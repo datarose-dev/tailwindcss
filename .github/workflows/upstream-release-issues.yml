@@ -21,4 +21,4 @@ jobs:
           persist-credentials: false
       - uses: actions/github-script@v9
         with:
-          script: return require('./scripts/upstream-release-issues.cjs')({github, context})
+          script: return require('./.datarose/scripts/upstream/upstream-release-issues.cjs')({github, context})

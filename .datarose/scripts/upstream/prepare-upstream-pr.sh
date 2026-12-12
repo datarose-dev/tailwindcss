@@ -5,7 +5,7 @@ TARGET=${1:?usage: prepare-upstream-pr.sh <upstream-commit>}
 UPSTREAM_REF=refs/remotes/upstream/main
 MIRROR_BRANCH=upstream
 PR_BRANCH=automation/upstream-sync
-PROTECTED=(README.md LICENSE .github)
+PROTECTED=(README.md LICENSE .datarose .github)
 UPSTREAM_LICENSE=UPSTREAM-LICENSE
 
 cd "$(git rev-parse --show-toplevel)"

@@ -7,9 +7,15 @@ import prettier from 'prettier'
 // Performance optimization: Inline the contents of the `tailwindcss/index.css`
 // file so that we don't need to handle imports at runtime.
 {
-  const file = path.resolve(import.meta.dirname, '../packages/tailwindcss/index.css')
+  let __dirname = path.dirname(new URL(import.meta.url).pathname)
+  let file = path.resolve(__dirname, '../packages/tailwindcss/index.css')
   let contents = await fs.readFile(file, 'utf-8')
-  const result = await postcss().use(atImport()).process(contents, { from: file })
-  const inlined = await prettier.format(result.css, { filepath: file })
+  let inlined = await prettier.format(
+    await postcss()
+      .use(atImport())
+      .process(contents, { from: file })
+      .then((result) => result.css),
+    { filepath: file },
+  )
   await fs.writeFile(file, inlined, 'utf-8')
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT=$(cd "$(dirname "$0")/.." && pwd)/prepare-upstream-pr.sh
+SCRIPT=$(cd "$(dirname "$0")/.." && pwd)/scripts/upstream/prepare-upstream-pr.sh
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 

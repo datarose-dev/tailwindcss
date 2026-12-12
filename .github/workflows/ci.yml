@@ -26,14 +26,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check that scripts match the integrated upstream commit
+        run: bash .datarose/scripts/upstream/check-scripts.sh
+
       - name: Verify upstream sync
         if: github.event_name == 'pull_request' && (github.head_ref == 'automation/upstream-sync' || startsWith(github.head_ref, 'upstream/'))
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: bash scripts/check-upstream-sync.sh "$BASE_SHA"
+        run: bash .datarose/scripts/upstream/check-upstream-sync.sh "$BASE_SHA"
 
       - name: Test upstream sync validator
-        run: bash scripts/tests/check-upstream-sync.sh
+        run: bash .datarose/tests/check-upstream-sync.sh
 
       - name: Install tools
         uses: jdx/mise-action@v3

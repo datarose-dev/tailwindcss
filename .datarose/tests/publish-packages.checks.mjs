@@ -6,8 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const script = fileURLToPath(new URL('./publish-packages.mjs', import.meta.url))
-const root = path.resolve(path.dirname(script), '../..')
+const script = fileURLToPath(new URL('../scripts/release/publish-packages.mjs', import.meta.url))
+const root = path.resolve(path.dirname(script), '../../..')
 let activeStatePath
 const server = http.createServer((request, response) => {
   const state = JSON.parse(readFileSync(activeStatePath, 'utf8'))

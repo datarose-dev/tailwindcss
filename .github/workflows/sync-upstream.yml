@@ -45,7 +45,7 @@ jobs:
           TARGET: ${{ inputs.target }}
         id: prepare
         run: |
-          output=$(bash scripts/prepare-upstream-pr.sh "$TARGET")
+          output=$(bash .datarose/scripts/upstream/prepare-upstream-pr.sh "$TARGET")
           printf '%s\n' "$output"
           prepared=$(printf '%s\n' "$output" | sed -n 's/^prepared=//p')
           echo "prepared=$prepared" >> "$GITHUB_OUTPUT"
