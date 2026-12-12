@@ -1,29 +1,22 @@
 // Given a version, figure out what the release notes are so that we can use this to pre-fill the
 // release notes on a GitHub release for the current version.
 
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
-import * as url from 'node:url'
-
-const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
+import { readFile } from 'node:fs/promises'
 
 let version = process.argv[2] || process.env.npm_package_version
 if (!version) {
-  let pkgPath = path.resolve(__dirname, '../packages/tailwindcss/package.json')
-  let pkg = await fs.readFile(pkgPath, 'utf8').then(JSON.parse)
-
-  version = pkg.version
+  const manifest = new URL('../packages/tailwindcss/package.json', import.meta.url)
+  version = JSON.parse(await readFile(manifest, 'utf8')).version
 }
 
-let changelog = await fs.readFile(path.resolve(__dirname, '..', 'CHANGELOG.md'), 'utf8')
-let match = new RegExp(
-  `## \\[${version}\\] - (.*)\\n\\n([\\s\\S]*?)\\n(?:(?:##\\s)|(?:\\[))`,
-  'g',
-).exec(changelog)
-
-if (match) {
-  let [, , notes] = match
-  console.log(notes.trim())
-} else {
-  console.log(`Placeholder release notes for version: v${version}`)
+const changelog = await readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8')
+const lines = changelog.split(/\r?\n/)
+const heading = lines.findIndex((line) => line.startsWith(`## [${version}] - `))
+let notes = ''
+if (heading !== -1) {
+  for (const line of lines.slice(heading + 1)) {
+    if (line.startsWith('## ') || /^\[.+\]: /.test(line)) break
+    notes += `${line}\n`
+  }
 }
+console.log(notes.trim() || `Placeholder release notes for version: v${version}`)

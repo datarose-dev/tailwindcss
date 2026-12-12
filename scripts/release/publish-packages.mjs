@@ -41,7 +41,7 @@ async function published(name, expectedVersion) {
 const archives = readdirSync(dist)
   .filter((name) => name.endsWith('.tgz'))
   .map((name) => `./${path.relative(root, path.join(dist, name))}`)
-const packages = archives.map((archive) => ({ archive, ...packageInfo(archive) }))
+const packages = archives.map((archive) => ({ ...packageInfo(archive), archive }))
 const names = new Set()
 for (const pkg of packages) {
   if (
@@ -56,10 +56,11 @@ for (const pkg of packages) {
   names.add(pkg.name)
 }
 const core = packages.find((pkg) => pkg.name === '@datarose/tailwindcss')
-if (!core || packages.length === 0) throw new Error('Missing core @datarose/tailwindcss archive')
-packages.sort((a, b) => Number(a === core) - Number(b === core))
+if (!core) throw new Error('Missing core @datarose/tailwindcss archive')
 
-for (const pkg of packages) {
+// Publish core last: version selection reads its registry history.
+const dependencies = packages.filter((pkg) => pkg !== core)
+for (const pkg of [...dependencies, core]) {
   const existing = await published(pkg.name, version)
   if (existing.exists && existing.gitHead !== gitHead) {
     throw new Error(

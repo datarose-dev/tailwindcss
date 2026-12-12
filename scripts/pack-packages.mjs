@@ -1,77 +1,47 @@
-import { exec, execSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs/promises'
-import path, { dirname } from 'node:path'
-import url from 'node:url'
+import path from 'node:path'
+import { promisify } from 'node:util'
 
-const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
-let root = path.resolve(__dirname, '..')
+const run = promisify(execFile)
+const root = path.resolve(import.meta.dirname, '..')
+const dist = path.join(root, 'dist')
+const listing = execFileSync('pnpm', ['--silent', '-r', 'list', '--depth', '-1', '--json'], {
+  cwd: root,
+})
 
-let paths = JSON.parse(execSync('pnpm --silent -r list --depth -1 --json').toString())
-  .map(({ path }) => path)
-  .filter((x) => {
-    let relative = path.relative(root, x)
-    return relative !== '' && !relative.startsWith(`playgrounds${path.sep}`)
-  })
-  .map((x) => path.join(x, 'package.json'))
-
-let workspaces = new Map()
+const workspaces = []
 
 // Track all the workspaces
-for (let path of paths) {
-  let pkg = await fs.readFile(path, 'utf8').then(JSON.parse)
+for (const { path: dir } of JSON.parse(listing)) {
+  const relative = path.relative(root, dir)
+  if (!relative || relative.startsWith(`playgrounds${path.sep}`)) continue
+  const manifest = path.join(dir, 'package.json')
+  const pkg = JSON.parse(await fs.readFile(manifest, 'utf8'))
   if (pkg.private) continue
   if (process.env.GITHUB_SHA) {
     pkg.gitHead = process.env.GITHUB_SHA
-    await fs.writeFile(path, `${JSON.stringify(pkg, null, 2)}\n`)
+    await fs.writeFile(manifest, `${JSON.stringify(pkg, null, 2)}\n`)
   }
-  workspaces.set(pkg.name, {
-    version: pkg.version ?? '',
-    dir: dirname(path),
-    hasBundledDependencies: pkg.bundledDependencies?.length > 0 ?? false,
-  })
+  workspaces.push({ dir, pkg })
 }
 
 // Clean dist folder
-await fs.rm(path.join(root, 'dist'), { recursive: true, force: true })
+await fs.rm(dist, { recursive: true, force: true })
+await Promise.all(workspaces.map(pack))
+console.log('Done.')
 
-Promise.all(
-  [...workspaces.entries()].map(async ([name, { dir, hasBundledDependencies }]) => {
-    function pack() {
-      return new Promise((resolve) => {
-        // `bundledDependencies` can only be packed with the hoisted node linker
-        // since pnpm v10. We opt into it for those packages only, instead of
-        // changing the node linker for the entire workspace.
-        exec(
-          `pnpm pack --pack-gzip-level=0 --pack-destination="${path.join(root, 'dist').replace(/\\/g, '\\\\')}"${hasBundledDependencies ? ' --config.node-linker=hoisted' : ''}`,
-          { cwd: dir },
-          (err, stdout, stderr) => {
-            if (err) {
-              console.error(err, stdout, stderr)
-            }
+async function pack({ dir, pkg }) {
+  const args = ['pack', '--pack-gzip-level=0', `--pack-destination=${dist}`]
+  // `bundledDependencies` can only be packed with the hoisted node linker
+  // since pnpm v10. We opt into it for those packages only, instead of
+  // changing the node linker for the entire workspace.
+  if (pkg.bundledDependencies?.length) args.push('--config.node-linker=hoisted')
+  const { stdout } = await run('pnpm', args, { cwd: dir })
+  const filename = path.basename(stdout.trim().split('\n').at(-1))
+  if (!filename.endsWith('.tgz')) throw new Error(`Missing pack output for ${pkg.name}`)
 
-            resolve(lastLine(stdout.trim()))
-          },
-        )
-      })
-    }
-
-    let filename = await pack()
-    // Remove version suffix
-    await fs.rename(
-      path.join(root, 'dist', path.basename(filename)),
-      path.join(root, 'dist', pkgToFilename(name)),
-    )
-  }),
-).then(() => {
-  console.log('Done.')
-})
-
-function pkgToFilename(name) {
-  return `${name.replace('@', '').replace('/', '-')}.tgz`
-}
-
-function lastLine(str) {
-  let index = str.lastIndexOf('\n')
-  if (index === -1) return str
-  return str.slice(index + 1)
+  // Remove version suffix
+  const archive = `${pkg.name.replace('@', '').replace('/', '-')}.tgz`
+  await fs.rename(path.join(dist, filename), path.join(dist, archive))
 }

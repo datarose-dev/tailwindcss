@@ -9,7 +9,7 @@ PROTECTED=(README.md LICENSE .github)
 UPSTREAM_LICENSE=UPSTREAM-LICENSE
 
 cd "$(git rev-parse --show-toplevel)"
-BASE=$(git rev-parse --verify HEAD^{commit})
+BASE=$(git rev-parse --verify 'HEAD^{commit}')
 # Package and crate README/LICENSE files are fork-owned. Restoring them from the
 # pre-merge commit keeps upstream documentation changes from conflicting the sync.
 while IFS= read -r path; do
@@ -66,17 +66,23 @@ fi
 
 git switch -c "$PR_BRANCH" "$BASE"
 
-set +e
-git merge --no-commit --no-ff "$TARGET_SHA"
-MERGE_STATUS=$?
-set -e
+if ! git merge --no-commit --no-ff "$TARGET_SHA"; then
+  git rev-parse --verify --quiet MERGE_HEAD >/dev/null || exit 1
+fi
 for path in "${PROTECTED[@]}"; do
-  git rm -r -q --cached --ignore-unmatch -- "$path"
-  rm -rf -- "$path"
-  if git cat-file -e "$BASE:$path" 2>/dev/null; then
-    git checkout "$BASE" -- "$path"
+  if git cat-file -e "$BASE:$path" 2>/dev/null || git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
+    git restore --source="$BASE" --staged --worktree -- "$path"
   fi
 done
+
+CONFLICTS=$(git diff --name-only --diff-filter=U)
+if [ -n "$CONFLICTS" ]; then
+  printf 'error: upstream merge conflicts; no branch push or PR created\n%s\n' "$CONFLICTS" >&2
+  git merge --abort
+  git switch -
+  exit 2
+fi
+
 if [ -f .github/workflows/sync-upstream.yml ]; then
   if ! python3 - .github/workflows/sync-upstream.yml "$TARGET_SHA" <<'PY'
 from pathlib import Path
@@ -85,7 +91,7 @@ import sys
 
 path = Path(sys.argv[1])
 target = sys.argv[2]
-text = path.read_text()
+text = path.read_bytes().decode()
 lines = text.splitlines(keepends=True)
 matches = []
 in_dispatch_target = False
@@ -115,16 +121,15 @@ if len(matches) != 1:
     raise SystemExit("error: sync-upstream workflow target.default is ambiguous")
 index = matches[0]
 line = lines[index]
-prefix, value = line.split("default:", 1)
-ending = "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
-content = line[:-len(ending)] if ending else line
-value = content.split("default:", 1)[1]
+content = line.rstrip("\r\n")
+ending = line[len(content):]
+prefix, value = content.split("default:", 1)
 comment = re.search(r"\s+#.*$", value)
 suffix = comment.group(0) if comment else ""
 current = value[:comment.start()] if comment else value
 if current.strip().strip("\"'") != target:
     lines[index] = f"{prefix}default: {target}{suffix}{ending}"
-    path.write_text("".join(lines))
+    path.write_bytes("".join(lines).encode())
 PY
   then
     git merge --abort
@@ -132,15 +137,6 @@ PY
     exit 2
   fi
   git add -- .github/workflows/sync-upstream.yml
-fi
-if [ "$MERGE_STATUS" -ne 0 ]; then
-  CONFLICTS=$(git diff --name-only --diff-filter=U || true)
-  if [ -n "$CONFLICTS" ]; then
-    printf 'error: upstream merge conflicts; no branch push or PR created\n%s\n' "$CONFLICTS" >&2
-    git merge --abort
-    git switch -
-    exit 2
-  fi
 fi
 if git cat-file -e "$TARGET_SHA:LICENSE" 2>/dev/null; then
   git show "$TARGET_SHA:LICENSE" > "$UPSTREAM_LICENSE"

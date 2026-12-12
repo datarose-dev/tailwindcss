@@ -1,13 +1,11 @@
-import { exec, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import url from 'node:url'
 import prettier from 'prettier'
 
-const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
-const root = path.resolve(__dirname, '..')
+const root = path.resolve(import.meta.dirname, '..')
 const version = process.argv[2] || null
 
 // The known workspace is: @tailwindcss/oxide
@@ -48,13 +46,23 @@ for (let [name, paths] of syncedWorkspaces) {
   }
 }
 
-exec('pnpm --silent -r list --depth -1 --json', async (err, stdout) => {
-  if (err) {
-    console.error(err)
-    process.exit(1)
+async function updateVersion(pkgPath, version) {
+  let pkg = JSON.parse(await fs.readFile(pkgPath, 'utf8'))
+  if (version !== '') {
+    // Ensure the version is set after the name and before everything else
+    delete pkg.version
+    // This allows us to keep the order of the keys in the package.json
+    pkg = { name: pkg.name, version, ...pkg }
   }
+  const formatted = await prettier.format(JSON.stringify(pkg), { filepath: pkgPath })
+  await fs.writeFile(pkgPath, formatted)
+}
 
-  let paths = JSON.parse(stdout)
+async function main() {
+  const stdout = execFileSync('pnpm', ['--silent', '-r', 'list', '--depth', '-1', '--json'], {
+    cwd: root,
+  })
+  const paths = JSON.parse(stdout)
     .map(({ path }) => path)
     .filter((x) => {
       let relative = path.relative(root, x)
@@ -68,23 +76,7 @@ exec('pnpm --silent -r list --depth -1 --json', async (err, stdout) => {
 
   if (version !== null) {
     for (let pkgPath of paths.map((x) => path.join(x, 'package.json'))) {
-      let pkg = await fs.readFile(pkgPath, 'utf8').then(JSON.parse)
-      let name = pkg.name
-      if (version !== '') {
-        // Ensure the version is set after the name and before everything else
-        delete pkg.name
-        delete pkg.version
-
-        // This allows us to keep the order of the keys in the package.json
-        pkg = { name, version, ...pkg }
-      }
-
-      await fs.writeFile(
-        pkgPath,
-        await prettier
-          .format(JSON.stringify(pkg, null, 2), { filepath: pkgPath })
-          .then((x) => `${x.trim()}\n`),
-      )
+      await updateVersion(pkgPath, version)
     }
 
     console.log('Done.')
@@ -120,8 +112,8 @@ exec('pnpm --silent -r list --depth -1 --json', async (err, stdout) => {
     // In this case we still split on whitespace, because it can happen that the
     // EDITOR env variable is configured as `code --wait`. This means that we
     // want `code` as the editor, but `--wait` is one of the arguments.
-    let args = process.env.EDITOR.split(' ')
-    let editor = args.shift()
+    if (!process.env.EDITOR?.trim()) throw new Error('Set EDITOR or provide a version')
+    const [editor, ...args] = process.env.EDITOR.trim().split(/\s+/)
 
     // Create a temporary file which will be edited
     let filepath = path.resolve(tmpdir(), `version-${randomUUID()}.txt`)
@@ -129,14 +121,14 @@ exec('pnpm --silent -r list --depth -1 --json', async (err, stdout) => {
 
     // Edit the file, once the editor is closed, the file will be saved and we
     // can read the changes
-    spawnSync(editor, [...args, filepath], {
-      stdio: 'inherit',
-    })
-
-    let newOutput = await fs.readFile(filepath, 'utf8').then((x) => x.trim().split('\n'))
-
-    // Cleanup temporary file
-    await fs.unlink(filepath)
+    let newOutput
+    try {
+      execFileSync(editor, [...args, filepath], { stdio: 'inherit' })
+      newOutput = (await fs.readFile(filepath, 'utf8')).trim().split('\n')
+    } finally {
+      // Cleanup temporary file
+      await fs.unlink(filepath)
+    }
 
     // Update the package.json files
     for (let line of newOutput) {
@@ -157,26 +149,12 @@ exec('pnpm --silent -r list --depth -1 --json', async (err, stdout) => {
       ]
 
       for (let pkgPath of paths) {
-        let pkg = await fs.readFile(pkgPath, 'utf8').then(JSON.parse)
-        let name = pkg.name
-        if (version !== '') {
-          // Ensure the version is set after the name and before everything else
-          delete pkg.name
-          delete pkg.version
-
-          // This allows us to keep the order of the keys in the package.json
-          pkg = { name, version, ...pkg }
-        }
-
-        await fs.writeFile(
-          pkgPath,
-          await prettier
-            .format(JSON.stringify(pkg, null, 2), { filepath: pkgPath })
-            .then((x) => `${x.trim()}\n`),
-        )
+        await updateVersion(pkgPath, version)
       }
     }
   }
 
   console.log('Done.')
-})
+}
+
+await main()
