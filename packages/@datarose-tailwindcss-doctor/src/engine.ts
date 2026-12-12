@@ -1,0 +1,146 @@
+import type { DesignSystem } from './design-system'
+import type { ClassGroup } from './scanner'
+import type { Finding } from './types'
+
+type Candidate = ReturnType<DesignSystem['parseCandidate']>[number]
+type AstNode = ReturnType<DesignSystem['compileAstNodes']>[number]['node']
+
+interface ParsedClass {
+  raw: string
+  canonical: string
+  variant: string
+  variantSignature: string
+  declarations: Map<string, string[]>
+}
+
+export function analyzeGroups(designSystem: DesignSystem, groups: ClassGroup[]): Finding[] {
+  let findings: Finding[] = []
+
+  for (let group of groups) {
+    let parsed = group.classes
+      .map((raw) => parseClass(designSystem, raw))
+      .filter((value): value is ParsedClass => value !== null)
+
+    for (let i = 0; i < parsed.length; i++) {
+      for (let j = i + 1; j < parsed.length; j++) {
+        let a = parsed[i]
+        let b = parsed[j]
+
+        if (a.variantSignature !== b.variantSignature) continue
+
+        if (a.canonical === b.canonical) {
+          findings.push({
+            rule: 'equivalent-duplicate',
+            severity: 'info',
+            file: group.file,
+            line: group.line,
+            group: group.classes.join(' '),
+            classes: [a.raw, b.raw],
+            variant: a.variant,
+            property: null,
+            message: `\`${a.raw}\` and \`${b.raw}\` are equivalent utilities.`,
+          })
+          continue
+        }
+
+        for (let [property, values] of a.declarations) {
+          let otherValues = b.declarations.get(property)
+          if (otherValues === undefined) continue
+          if (sameValues(values, otherValues)) continue
+
+          findings.push({
+            rule: 'property-conflict',
+            severity: 'error',
+            file: group.file,
+            line: group.line,
+            group: group.classes.join(' '),
+            classes: [a.raw, b.raw],
+            variant: a.variant,
+            property,
+            message: `\`${a.raw}\` and \`${b.raw}\` set \`${property}\` to different values.`,
+          })
+        }
+      }
+    }
+  }
+
+  findings.sort(
+    (a, b) =>
+      a.file.localeCompare(b.file) ||
+      a.line - b.line ||
+      a.classes.join(' ').localeCompare(b.classes.join(' ')) ||
+      (a.property ?? '').localeCompare(b.property ?? ''),
+  )
+
+  return findings
+}
+
+function parseClass(designSystem: DesignSystem, raw: string): ParsedClass | null {
+  for (let candidate of designSystem.parseCandidate(raw)) {
+    let ast = designSystem.compileAstNodes(candidate)
+    if (ast.length === 0) continue
+
+    let declarations = collectDeclarations(ast.map((entry) => entry.node))
+    if (declarations.size === 0) continue
+
+    return {
+      raw,
+      canonical: canonicalize(designSystem, raw),
+      variant: variantLabel(designSystem, candidate),
+      variantSignature: variantSignature(designSystem, candidate),
+      declarations,
+    }
+  }
+
+  return null
+}
+
+function canonicalize(designSystem: DesignSystem, raw: string): string {
+  try {
+    return designSystem.canonicalizeCandidates([raw], { rem: 16 })[0] ?? raw
+  } catch {
+    return raw
+  }
+}
+
+function variantLabel(designSystem: DesignSystem, candidate: Candidate): string {
+  let variants = candidate.variants.map((variant) => designSystem.printVariant(variant))
+  return `${variants.length > 0 ? `${variants.join(':')}:` : ''}${candidate.important ? '!' : ''}`
+}
+
+function variantSignature(designSystem: DesignSystem, candidate: Candidate): string {
+  return JSON.stringify({
+    variants: candidate.variants.map((variant) => designSystem.printVariant(variant)),
+    important: candidate.important,
+  })
+}
+
+function collectDeclarations(nodes: AstNode[]): Map<string, string[]> {
+  let declarations = new Map<string, string[]>()
+
+  function visit(node: AstNode) {
+    if (node.kind === 'declaration') {
+      if (node.value === undefined) return
+
+      let values = declarations.get(node.property)
+      if (values === undefined) declarations.set(node.property, (values = []))
+      values.push(node.value)
+      return
+    }
+
+    if ('nodes' in node) {
+      for (let child of node.nodes) visit(child)
+    }
+  }
+
+  for (let node of nodes) visit(node)
+
+  return declarations
+}
+
+function sameValues(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false
+  let left = [...a].sort()
+  let right = [...b].sort()
+  return left.every((value, index) => value === right[index])
+}

@@ -1,0 +1,34 @@
+import type { Finding, Report } from './types'
+
+export function formatText(findings: Finding[]): string {
+  if (findings.length === 0) return ''
+
+  return (
+    findings
+      .map(
+        (finding) =>
+          `${finding.file}:${finding.line} ${finding.severity} ${finding.rule} ${finding.classes.join(
+            ' ',
+          )}: ${finding.message}`,
+      )
+      .join('\n') + '\n'
+  )
+}
+
+export function formatJson(findings: Finding[]): string {
+  return `${JSON.stringify(createReport(findings), null, 2)}\n`
+}
+
+function createReport(findings: Finding[]): Report {
+  let summary = { error: 0, warn: 0, info: 0, total: findings.length }
+
+  for (let finding of findings) {
+    summary[finding.severity]++
+  }
+
+  return {
+    schemaVersion: 1,
+    findings,
+    summary,
+  }
+}
