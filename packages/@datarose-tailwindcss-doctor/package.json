@@ -15,10 +15,11 @@
     "build": "tsup-node",
     "dev": "pnpm run build -- --watch"
   },
-  "bin": {
-    "tailwind-doctor": "./dist/index.mjs"
-  },
   "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [

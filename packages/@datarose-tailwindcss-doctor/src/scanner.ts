@@ -1,4 +1,4 @@
-import type { DesignSystem } from './design-system'
+import type { DesignSystem } from './types'
 
 export interface ClassGroup {
   file: string

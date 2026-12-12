@@ -108,6 +108,12 @@ export default {
 npx @datarose/tailwindcss-cli -i src/app.css -o dist/app.css --minify
 ```
 
+`tailwindcss build --watch` also reports class conflicts while it rebuilds. It
+reuses the compiler's design system and the scanner's file list, reads only
+changed files after the first pass, and prints newly seen findings to stderr.
+Pass `--no-doctor` to disable the reporting, or `--silent` to suppress the
+warnings.
+
 ## Usage
 
 ### Class name obfuscation

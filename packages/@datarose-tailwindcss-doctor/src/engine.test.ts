@@ -1,8 +1,9 @@
 import { __unstable__loadDesignSystem } from 'tailwindcss'
 import { beforeAll, expect, test } from 'vitest'
-import type { DesignSystem } from './design-system'
 import { analyzeGroups } from './engine'
+import { analyzeSources } from './index'
 import { scanSource } from './scanner'
+import type { DesignSystem } from './types'
 
 let designSystem: DesignSystem
 
@@ -95,4 +96,14 @@ test('static templates are scanned and dynamic templates are skipped', () => {
     { file: 'app.html', line: 2, classes: ['p-2', 'text-sm'] },
     { file: 'app.html', line: 3, classes: ['p-2', 'p-4'] },
   ])
+})
+
+test('analyzeSources scans already-read sources', () => {
+  let findings = analyzeSources(designSystem, [
+    { file: 'app.html', source: '<div class="p-2 p-4"></div>' },
+    { file: 'clean.html', source: '<div class="p-2 text-sm"></div>' },
+  ])
+
+  expect(findings).toHaveLength(1)
+  expect(findings[0]).toMatchObject({ file: 'app.html', rule: 'property-conflict' })
 })

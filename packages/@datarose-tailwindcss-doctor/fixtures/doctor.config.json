@@ -1,6 +1,0 @@
-{
-  "css": "app.css",
-  "content": ["app.html"],
-  "format": "text",
-  "failOn": "error"
-}

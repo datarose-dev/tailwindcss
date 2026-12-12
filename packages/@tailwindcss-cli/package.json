@@ -29,6 +29,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@datarose/tailwindcss-doctor": "workspace:*",
     "@parcel/watcher": "catalog:",
     "@tailwindcss/node": "workspace:*",
     "@tailwindcss/oxide": "workspace:*",

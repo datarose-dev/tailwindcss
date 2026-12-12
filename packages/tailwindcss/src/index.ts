@@ -764,6 +764,7 @@ export async function compileAst(
   input: AstNode[],
   opts: CompileOptions = {},
 ): Promise<{
+  __unstable__designSystem: DesignSystem
   sources: { base: string; pattern: string; negated: boolean }[]
   root: Root
   features: Features
@@ -827,6 +828,7 @@ export async function compileAst(
   let unseenCandidates: string[] = Array.from(allValidCandidates)
 
   return {
+    __unstable__designSystem: designSystem,
     sources,
     root,
     features,
@@ -927,6 +929,7 @@ export async function compile(
   css: string,
   opts: CompileOptions = {},
 ): Promise<{
+  __unstable__designSystem: DesignSystem
   sources: { base: string; pattern: string; negated: boolean }[]
   root: Root
   features: Features

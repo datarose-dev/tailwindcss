@@ -1,6 +1,5 @@
-import type { DesignSystem } from './design-system'
 import type { ClassGroup } from './scanner'
-import type { Finding } from './types'
+import type { DesignSystem, Finding } from './types'
 
 type Candidate = ReturnType<DesignSystem['parseCandidate']>[number]
 type AstNode = ReturnType<DesignSystem['compileAstNodes']>[number]['node']

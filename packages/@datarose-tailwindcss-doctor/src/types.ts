@@ -1,6 +1,6 @@
-export type Format = 'text' | 'json'
+import type { __unstable__loadDesignSystem } from 'tailwindcss'
 
-export type FailOn = 'error' | 'warn' | 'none'
+export type DesignSystem = Awaited<ReturnType<typeof __unstable__loadDesignSystem>>
 
 export type Severity = 'error' | 'warn' | 'info'
 
@@ -27,10 +27,4 @@ export interface Report {
     info: number
     total: number
   }
-}
-
-export interface CliIo {
-  cwd?: string
-  stdout?: (chunk: string) => void
-  stderr?: (chunk: string) => void
 }
