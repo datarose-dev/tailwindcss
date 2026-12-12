@@ -14,4 +14,4 @@ jobs:
       - name: Check fork invariants
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: bash scripts/check-upstream-sync.sh "${BASE_SHA:-origin/master}"
+        run: bash .datarose/scripts/upstream/check-upstream-sync.sh "${BASE_SHA:-origin/master}"

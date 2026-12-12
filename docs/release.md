@@ -4,7 +4,7 @@
 
 ## Pull request dry runs
 
-Pull requests changing `.github/workflows/release.yml`, `packages/@tailwindcss-standalone/scripts/build.ts`, `scripts/release/**`, `scripts/version-packages.mjs`, or `scripts/pack-packages.mjs` run the shared build and packaging job with the next automatically calculated prerelease version. They build, pack, and filter platform packages, but never publish to npm.
+Pull requests changing `.github/workflows/release.yml`, `packages/@tailwindcss-standalone/scripts/build.ts`, `.datarose/scripts/release/**`, or `.datarose/tests/**` run the shared build and packaging job with the next automatically calculated prerelease version. They build, pack, and filter platform packages, but never publish to npm.
 
 Same-repository pull requests and manual runs with `publish: false` create one marked draft GitHub Release per workflow run attempt. The draft contains the available `.tgz` files and links to the build result. Failed builds still create an informational draft, with partial files if any exist; those files are not a complete installable release.
 
@@ -56,7 +56,7 @@ The release tree is rewritten on the runner, not in `master`:
 - `@tailwindcss/postcss` → `@datarose/tailwindcss-postcss`
 - and the rest of the workspace packages, including the platform `oxide` packages.
 
-`scripts/release/rename-for-datarose.mjs` performs the rewrite. It:
+`.datarose/scripts/release/rename-for-datarose.mjs` performs the rewrite. It:
 
 - refuses to run on a dirty tracked tree;
 - only renames packages that exist in this workspace (`@tailwindcss/typography` and other external plugins stay unchanged);

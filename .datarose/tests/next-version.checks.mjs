@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { resolveNextVersion } from './next-version.mjs'
+import { resolveNextVersion } from '../scripts/release/next-version.mjs'
 
 function registry(...versions) {
   return async () => ({
@@ -183,7 +183,11 @@ test('CLI is deterministic and writes output only after successful selection', (
     )
     let result = spawnSync(
       process.execPath,
-      ['--import', preload, new URL('./next-version.mjs', import.meta.url).pathname],
+      [
+        '--import',
+        preload,
+        new URL('../scripts/release/next-version.mjs', import.meta.url).pathname,
+      ],
       {
         encoding: 'utf8',
         env: {
@@ -206,7 +210,11 @@ test('CLI is deterministic and writes output only after successful selection', (
     writeFileSync(preload, `globalThis.fetch = async () => { throw Error('offline') }`)
     result = spawnSync(
       process.execPath,
-      ['--import', preload, new URL('./next-version.mjs', import.meta.url).pathname],
+      [
+        '--import',
+        preload,
+        new URL('../scripts/release/next-version.mjs', import.meta.url).pathname,
+      ],
       {
         encoding: 'utf8',
         env: {

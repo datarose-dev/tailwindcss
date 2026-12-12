@@ -76,7 +76,7 @@ let changed = 0
 for (let file of execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0')) {
   if (!file) continue
   if (file.startsWith('playgrounds/')) continue
-  if (file === 'scripts/release/rename-for-datarose.mjs') continue
+  if (file === '.datarose/scripts/release/rename-for-datarose.mjs') continue
 
   let stat = lstatSync(file)
   if (!stat.isFile()) continue

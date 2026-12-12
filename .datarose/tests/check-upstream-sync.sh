@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
-checker="$root/scripts/check-upstream-sync.sh"
+checker="$root/.datarose/scripts/upstream/check-upstream-sync.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 git clone --quiet --shared -- "$root" "$tmp/repo"

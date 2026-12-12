@@ -16,7 +16,7 @@ history.
 The workflow fetches upstream `main` into `upstream/main` and advances the
 `upstream` mirror branch only by fast-forward, then creates
 `automation/upstream-sync` from current `master` and makes a normal
-merge commit. It restores `README.md`, `LICENSE`, `.github/`, and every `README.md` and
+merge commit. It restores `README.md`, `LICENSE`, `.github/`, `.datarose/`, and every `README.md` and
 `LICENSE` under `packages/` and `crates/` from the pre-merge `master` commit.
 Upstream changes to those files are intentionally ignored; edit them in the fork.
 The one exception is that it updates only
@@ -39,6 +39,6 @@ commit; do not squash it, because preserving upstream history is required.
 Run local fixture tests with:
 
 ```sh
-bash -n scripts/prepare-upstream-pr.sh scripts/tests/prepare-upstream-pr.sh
-bash scripts/tests/prepare-upstream-pr.sh
+bash -n .datarose/scripts/upstream/prepare-upstream-pr.sh .datarose/tests/prepare-upstream-pr.sh
+bash .datarose/tests/prepare-upstream-pr.sh
 ```

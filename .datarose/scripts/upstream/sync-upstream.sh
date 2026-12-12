@@ -3,7 +3,7 @@
 # Merge a newer tailwindlabs/tailwindcss revision into master while keeping
 # this repository's own README.md, LICENSE and .github/ untouched.
 #
-# Usage: scripts/sync-upstream.sh [target]
+# Usage: .datarose/scripts/upstream/sync-upstream.sh [target]
 #
 #   target  Upstream revision to sync to. Accepts anything git resolves:
 #           a branch (default: upstream/main), a tag, a commit sha, or an
@@ -14,7 +14,7 @@
 # `git reset --hard pre-sync-<timestamp>`.
 set -euo pipefail
 
-PROTECTED=(README.md LICENSE .github)
+PROTECTED=(README.md LICENSE .datarose .github)
 UPSTREAM_LICENSE=UPSTREAM-LICENSE
 TARGET=${1:-upstream/main}
 

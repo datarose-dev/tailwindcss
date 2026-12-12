@@ -19,10 +19,10 @@ if matches=$(git grep -nE '^(<<<<<<< |>>>>>>> )' -- . 2>/dev/null); then
 fi
 
 sync_workflow=.github/workflows/sync-upstream.yml
-protected=(README.md LICENSE .github ":(exclude)$sync_workflow")
+protected=(README.md LICENSE .datarose .github ":(exclude)$sync_workflow")
 if ! git diff --quiet "$BASE" -- "${protected[@]}"; then
   git diff --stat "$BASE" -- "${protected[@]}" >&2
-  fail 'root README.md, LICENSE or .github changed'
+  fail 'root README.md, LICENSE, .datarose or .github changed'
 fi
 # The sync producer advances only workflow_dispatch.inputs.target.default.
 if ! git diff --quiet "$BASE" -- "$sync_workflow"; then
@@ -98,8 +98,8 @@ for path in \
   .github/workflows/sync-upstream.yml \
   docs/release.md \
   docs/upstream-sync.md \
-  scripts/prepare-upstream-pr.sh \
-  scripts/release/rename-for-datarose.mjs; do
+  .datarose/scripts/upstream/prepare-upstream-pr.sh \
+  .datarose/scripts/release/rename-for-datarose.mjs; do
   if ! git cat-file -e "HEAD:$path" 2>/dev/null; then
     fail "missing fork file: $path"
   fi

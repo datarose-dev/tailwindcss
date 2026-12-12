@@ -5,9 +5,8 @@ on:
     paths:
       - .github/workflows/release.yml
       - packages/@tailwindcss-standalone/scripts/build.ts
-      - scripts/release/**
-      - scripts/version-packages.mjs
-      - scripts/pack-packages.mjs
+      - .datarose/scripts/release/**
+      - .datarose/tests/**
   workflow_dispatch:
     inputs:
       base_bump:
@@ -68,18 +67,12 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
-      - name: Test release version selection
-        run: node --test scripts/release/next-version.checks.mjs
-
-      - name: Test resumable package publication
-        run: node --test scripts/release/publish-packages.checks.mjs
-
-      - name: Test production release publication
-        run: node --test scripts/release/production-release.checks.mjs
+      - name: Test release automation
+        run: node --test .datarose/tests/*.checks.mjs
 
       - name: Choose release version
         id: version
-        run: node scripts/release/next-version.mjs
+        run: node .datarose/scripts/release/next-version.mjs
         env:
           BASE_BUMP: ${{ inputs.base_bump || 'none' }}
           RELEASE_TYPE: ${{ inputs.release_type || 'datarose' }}
@@ -88,7 +81,7 @@ jobs:
         run: rustup target add wasm32-wasip1-threads
 
       - name: Rewrite packages for the datarose scope
-        run: node scripts/release/rename-for-datarose.mjs
+        run: node .datarose/scripts/release/rename-for-datarose.mjs
 
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
@@ -105,7 +98,7 @@ jobs:
         run: pnpm run --filter ./crates/node build:platform
 
       - name: Pack packages
-        run: node scripts/pack-packages.mjs
+        run: node .datarose/scripts/release/pack-packages.mjs
 
       - name: Filter supported oxide archives
         if: ${{ always() }}
@@ -128,7 +121,7 @@ jobs:
 
       - name: Publish npm packages
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
-        run: node scripts/release/publish-packages.mjs
+        run: node .datarose/scripts/release/publish-packages.mjs
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
           NPM_TAG: ${{ steps.version.outputs.npm_tag }}
