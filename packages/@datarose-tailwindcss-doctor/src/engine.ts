@@ -49,7 +49,7 @@ export function analyzeGroups(designSystem: DesignSystem, groups: ClassGroup[]):
 
           findings.push({
             rule: 'property-conflict',
-            severity: 'error',
+            severity: 'warning',
             file: group.file,
             line: group.line,
             group: group.classes.join(' '),

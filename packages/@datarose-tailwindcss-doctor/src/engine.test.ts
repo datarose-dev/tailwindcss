@@ -28,7 +28,7 @@ test('p-2 p-4 is one property conflict', () => {
   expect(findings).toHaveLength(1)
   expect(findings[0]).toMatchObject({
     rule: 'property-conflict',
-    severity: 'error',
+    severity: 'warning',
     file: 'app.html',
     line: 1,
     group: 'p-2 p-4',

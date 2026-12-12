@@ -1,0 +1,4 @@
+@tailwind utilities;
+@theme {
+  --breakpoint-sm: 40rem;
+}

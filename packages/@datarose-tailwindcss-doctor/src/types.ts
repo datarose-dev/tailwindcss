@@ -2,7 +2,7 @@ import type { __unstable__loadDesignSystem } from 'tailwindcss'
 
 export type DesignSystem = Awaited<ReturnType<typeof __unstable__loadDesignSystem>>
 
-export type Severity = 'error' | 'warn' | 'info'
+export type Severity = 'error' | 'warning' | 'info'
 
 export type Rule = 'property-conflict' | 'equivalent-duplicate'
 
@@ -23,7 +23,7 @@ export interface Report {
   findings: Finding[]
   summary: {
     error: number
-    warn: number
+    warning: number
     info: number
     total: number
   }

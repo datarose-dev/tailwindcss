@@ -46,8 +46,8 @@ interface Source {
 }
 ```
 
-It scans quoted class groups and returns `Finding[]`. The design system may come
-from `compile(...).__unstable__designSystem` or
+It scans quoted class groups and CSS `@apply` lists and returns `Finding[]`. The
+design system may come from `compile(...).__unstable__designSystem` or
 `__unstable__loadDesignSystem(...)`.
 
 `formatText(findings)` renders one line per finding. `formatJson(findings)`
@@ -66,7 +66,7 @@ pair, then property.
   "findings": [
     {
       "rule": "property-conflict",
-      "severity": "error",
+      "severity": "warning",
       "file": "src/App.tsx",
       "line": 12,
       "group": "p-2 p-4",
@@ -77,8 +77,8 @@ pair, then property.
     }
   ],
   "summary": {
-    "error": 1,
-    "warn": 0,
+    "error": 0,
+    "warning": 1,
     "info": 0,
     "total": 1
   }
@@ -95,7 +95,8 @@ internally; that value is not part of the public schema.
 
 Two classes in the same quoted class group, with the same variant signature,
 compile declarations for the same CSS property with different values. Severity
-is `error`.
+is `warning`, matching the default IntelliSense `cssConflict` severity. The CLI
+watch reports the warning and keeps watching.
 
 ```html
 <div class="p-2 p-4"></div>
@@ -123,15 +124,27 @@ that happen to be invalid are ignored.
 The scanner extracts quoted strings (single, double, and static template
 literals), splits them on whitespace, and keeps a group only when at least two
 tokens are parseable Tailwind candidates. Template literals containing `${...}`
-are skipped entirely.
+are skipped entirely. This covers `class` and `className` attributes in HTML and
+JSX-like sources.
+
+For `.css` files, the scanner also reads each `@apply` class list as its own
+group. Separate `@apply` at-rules are never compared with each other, so
+`.a { @apply p-2 } .b { @apply p-4 }` does not report a conflict.
 
 This is conservative, but not a JSX or framework parser. A quoted sentence that
 contains two utility-looking words can be treated as a class group. Dynamic
 class construction such as `"p-" + size` is not understood. Integrations should
 pass template and class-attribute files, not documentation prose.
 
-Only quoted strings are scanned. Unquoted class attributes and string
-concatenation are out of scope for this draft.
+Known scanner gaps:
+
+- JSX string concatenation is not joined. Each literal in
+  `className={'p-2 ' + 'p-4'}` is scanned on its own, so conflicts that span the
+  concatenated segments can be missed.
+- Vue and Sass `<style>` blocks are not parsed as stylesheets. `@apply` scanning
+  only runs for `.css` files, so `<style lang="sass">` is out of scope.
+
+Unquoted class attributes are out of scope for this draft.
 
 ## Engine notes
 
@@ -161,13 +174,14 @@ not implement:
 - autofixes.
 
 It also does not prove that a class group is correct. It reports exact property
-conflicts and equivalent duplicates inside quoted groups, and says nothing about
-findings it cannot parse.
+conflicts and equivalent duplicates inside quoted groups and CSS `@apply` lists,
+and says nothing about findings it cannot parse.
 
 ## Phases
 
-1. Draft: quoted-string scanner, exact property conflict, equivalent duplicate,
-   library API, text/JSON formatting, tests.
+1. Draft: quoted-string scanner, CSS `@apply` scanning, exact property conflict,
+   equivalent duplicate, library API, text/JSON formatting, IntelliSense
+   `cssConflict` parity fixtures.
 2. Extractors: framework-aware class extraction and dynamic string handling.
 3. Rules: shorthand overlap, baseline files, severity configuration, unused
    tokens, contrast.

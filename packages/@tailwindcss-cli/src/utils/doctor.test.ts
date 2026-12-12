@@ -7,7 +7,7 @@ const designSystem = {} as DesignSystem
 function finding(file: string, line: number, classes: [string, string] = ['p-2', 'p-4']) {
   return {
     rule: 'property-conflict',
-    severity: 'error',
+    severity: 'warning',
     file,
     line,
     group: classes.join(' '),
@@ -36,8 +36,8 @@ test('first run reads the scanner list and reports findings', async () => {
   await reporter.update()
 
   expect(reads).toEqual(['a.html', 'b.html'])
-  expect(output.join('')).toContain('a.html:1 error property-conflict p-2 p-4')
-  expect(output.join('')).toContain('b.html:1 error property-conflict p-2 p-4')
+  expect(output.join('')).toContain('a.html:1 warning property-conflict p-2 p-4')
+  expect(output.join('')).toContain('b.html:1 warning property-conflict p-2 p-4')
 })
 
 test('later runs read only changed files and do not repeat seen findings', async () => {
@@ -81,14 +81,14 @@ test('changed files replace their earlier findings', async () => {
   })
 
   await reporter.update()
-  expect(output.join('')).toContain('a.html:5 error property-conflict')
+  expect(output.join('')).toContain('a.html:5 warning property-conflict')
 
   output.length = 0
   source = 'second!'
   await reporter.update(['a.html'])
 
-  expect(output.join('')).toContain('a.html:7 error property-conflict')
-  expect(output.join('')).not.toContain('a.html:5 error property-conflict')
+  expect(output.join('')).toContain('a.html:7 warning property-conflict')
+  expect(output.join('')).not.toContain('a.html:5 warning property-conflict')
 })
 
 test('deleted files clear their findings and can be reported again', async () => {
@@ -116,7 +116,7 @@ test('deleted files clear their findings and can be reported again', async () =>
 
   deleted = false
   await reporter.update(['a.html'])
-  expect(output.join('')).toContain('a.html:1 error property-conflict')
+  expect(output.join('')).toContain('a.html:1 warning property-conflict')
 })
 
 test('read and analysis errors are reported without throwing', async () => {
