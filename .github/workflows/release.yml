@@ -4,29 +4,13 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - .github/workflows/prepare-release.yml
+      - release-version.json
       - packages/@tailwindcss-standalone/scripts/build.ts
       - .datarose/scripts/release/**
       - .datarose/tests/**
   workflow_dispatch:
     inputs:
-      base_bump:
-        description: Base version bump
-        required: false
-        default: none
-        type: choice
-        options:
-          - none
-          - patch
-          - minor
-          - major
-      release_type:
-        description: Release channel
-        required: false
-        default: datarose
-        type: choice
-        options:
-          - datarose
-          - stable
       publish:
         description: Publish the packed npm packages
         required: false
@@ -35,7 +19,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -43,39 +26,53 @@ concurrency:
 
 jobs:
   npm-packages:
+    if: github.event_name == 'pull_request' || !inputs.publish || github.ref == 'refs/heads/master'
     outputs:
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
       version: ${{ steps.version.outputs.version }}
+      npm_tag: ${{ steps.version.outputs.npm_tag }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
       - name: Install tools
-        uses: jdx/mise-action@v5
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
         with:
           install: true
           cache: true
 
-      - name: Configure npm for trusted publishing
-        uses: actions/setup-node@v7
+      - name: Configure build runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-          registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
-      - name: Test release automation
-        run: node --test .datarose/tests/*.checks.mjs
+      - name: Test release version selection
+        run: node --test .datarose/tests/next-version.checks.mjs
 
-      - name: Choose release version
+      - name: Test resumable package publication
+        run: node --test .datarose/tests/publish-packages.checks.mjs
+      - name: Test release asset verification
+        run: node --test .datarose/tests/production-release.checks.mjs
+
+      - name: Test prepared release validation
+        run: node --test .datarose/tests/prepared-version.checks.mjs
+
+      - name: Validate prepared release version
         id: version
+        if: ${{ inputs.publish || hashFiles('release-version.json') != '' }}
+        run: node .datarose/scripts/release/prepared-version.mjs
+      - name: Select preview version
+        id: preview-version
+        if: ${{ !inputs.publish && hashFiles('release-version.json') == '' }}
         run: node .datarose/scripts/release/next-version.mjs
         env:
-          BASE_BUMP: ${{ inputs.base_bump || 'none' }}
-          RELEASE_TYPE: ${{ inputs.release_type || 'datarose' }}
+          BASE_BUMP: none
+          RELEASE_TYPE: datarose
 
       - name: Add WASM target
         run: rustup target add wasm32-wasip1-threads
@@ -86,11 +83,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
-      - name: Set version
+      - name: Set version for unprepared preview
+        if: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.publish)) && hashFiles('release-version.json') == '' }}
         run: pnpm run version-packages "$RELEASE_VERSION"
         env:
-          RELEASE_VERSION: ${{ steps.version.outputs.version }}
-
+          RELEASE_VERSION: ${{ steps.preview-version.outputs.version }}
       - name: Build
         run: pnpm run build
 
@@ -102,201 +99,107 @@ jobs:
 
       - name: Filter supported oxide archives
         if: ${{ always() }}
-        run: |
-          for tarball in dist/datarose-tailwindcss-oxide-*.tgz; do
-            case "$tarball" in
-              dist/datarose-tailwindcss-oxide-linux-x64-gnu.tgz | dist/datarose-tailwindcss-oxide-wasm32-wasi.tgz) ;;
-              *) rm -f "$tarball" ;;
-            esac
-          done
+        run: bash .datarose/scripts/release/filter-oxide-archives.sh
 
       - name: Upload npm tarballs
         id: upload
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ always() }}
         with:
           name: npm-package-tarballs
           path: dist/*.tgz
-          if-no-files-found: warn
+          if-no-files-found: error
 
+  publish-npm:
+    needs: npm-packages
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .datarose/scripts/release/publish-packages.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.npm-packages.outputs.artifact_id != ''
+        with:
+          artifact-ids: ${{ needs.npm-packages.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist
       - name: Publish npm packages
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
         run: node .datarose/scripts/release/publish-packages.mjs
         env:
-          RELEASE_VERSION: ${{ steps.version.outputs.version }}
-          NPM_TAG: ${{ steps.version.outputs.npm_tag }}
+          RELEASE_VERSION: ${{ needs.npm-packages.outputs.version }}
+          NPM_TAG: ${{ needs.npm-packages.outputs.npm_tag }}
           NPM_CONFIG_PROVENANCE: true
+          NPM_CONFIG_IGNORE_SCRIPTS: true
 
   draft-preview:
     needs: npm-packages
-    if: >-
-      always() &&
-      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-       (github.event_name == 'workflow_dispatch' && !inputs.publish))
+    if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && !inputs.publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: write
     steps:
+      - name: Checkout trusted preview helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          sparse-checkout: .datarose/scripts/release/preview-release.cjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Download available tarballs
         id: download
         if: ${{ needs.npm-packages.outputs.artifact_id != '' }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         continue-on-error: true
         with:
-          name: npm-package-tarballs
+          artifact-ids: ${{ needs.npm-packages.outputs.artifact_id }}
+          merge-multiple: true
           path: preview-assets
 
       - name: Create draft preview
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
           BUILD_RESULT: ${{ needs.npm-packages.result }}
           ARTIFACT_DOWNLOAD_RESULT: ${{ steps.download.outcome }}
           ARTIFACT_ID: ${{ needs.npm-packages.outputs.artifact_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         with:
-          script: |
-            const fs = require('fs')
-            const path = require('path')
-            const marker = '<!-- datarose:test-release:v1 -->'
-            const tag = `test-release-${context.runId}-${process.env.RUN_ATTEMPT}`
-            const files = []
-            const walk = (dir) => {
-              if (!fs.existsSync(dir)) return
-              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-                const file = path.join(dir, entry.name)
-                if (entry.isDirectory()) walk(file)
-                else if (entry.isFile() && entry.name.endsWith('.tgz')) files.push(file)
-              }
-            }
-            walk('preview-assets')
-            const assets = files.map(file => ({ file, name: path.basename(file), size: fs.statSync(file).size }))
-            const artifactId = Number(process.env.ARTIFACT_ID)
-            const artifactIdValid = process.env.ARTIFACT_ID === '' ||
-              (Number.isSafeInteger(artifactId) && artifactId > 0)
-            const hasArtifact = process.env.ARTIFACT_ID !== '' && artifactIdValid
-            const downloadFailed = hasArtifact && process.env.ARTIFACT_DOWNLOAD_RESULT !== 'success'
-            const noDownloadedFiles = hasArtifact && assets.length === 0
-            const success = process.env.BUILD_RESULT === 'success'
-            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
-            const transferStatus = !hasArtifact
-              ? 'No transport artifact was created.'
-              : downloadFailed
-                ? `Artifact ${artifactId} download failed; the artifact is retained.`
-                : noDownloadedFiles
-                  ? `Artifact ${artifactId} downloaded without archives; the artifact is retained.`
-                  : `Artifact ${artifactId} downloaded; retained until draft assets are verified.`
-            const body = [
-              marker,
-              success
-                ? 'Test draft preview. This release is not published.'
-                : 'Build failed or was cancelled. This informational draft may contain partial archives and is not installable.',
-              '',
-              `Build conclusion: ${process.env.BUILD_RESULT}`,
-              `Workflow run: ${runUrl}`,
-              `Archive transfer: ${transferStatus}`,
-              '',
-              assets.length
-              ? `Archives available for transfer (${assets.length}): ${assets.map(asset => asset.name).join(', ')}`
-              : 'No archives were produced or available for transfer.',
-              '',
-              'This draft exists for testing only. Do not publish it.'
-            ].join('\n')
-            const release = await github.rest.repos.createRelease({
-              ...context.repo,
-              tag_name: tag,
-              target_commitish: context.sha,
-              name: `Test draft ${context.runId}.${process.env.RUN_ATTEMPT}`,
-              body,
-              draft: true,
-              prerelease: true
-            })
-            let artifactStatus = hasArtifact ? 'retained pending verification' : 'not created'
-            const writeSummary = async () => {
-              await core.summary
-                .addHeading(`Test draft: ${release.data.html_url || tag}`)
-                .addLink(release.data.html_url || tag, release.data.html_url || runUrl)
-                .addList([
-                  `Build: ${process.env.BUILD_RESULT}`,
-                  `Archives: ${assets.length}`,
-                  `Artifact: ${artifactStatus}`
-                ])
-                .write()
-            }
-            if (downloadFailed || noDownloadedFiles) {
-              artifactStatus = `retained; ${transferStatus}`
-              await writeSummary()
-              core.setFailed(`Draft created; ${transferStatus}`)
-              return
-            }
-            if (!artifactIdValid || (success && (!hasArtifact || assets.length === 0))) {
-              artifactStatus = hasArtifact ? 'retained; no valid archives' : 'no valid artifact'
-              await writeSummary()
-              core.setFailed('Draft created; successful build has no valid artifact archives.')
-              return
-            }
-            try {
-              for (const asset of assets) {
-                await github.rest.repos.uploadReleaseAsset({
-                  ...context.repo,
-                  release_id: release.data.id,
-                  name: asset.name,
-                  data: fs.readFileSync(asset.file),
-                  headers: { 'content-type': 'application/gzip', 'content-length': asset.size }
-                })
-              }
-              const metadata = await github.rest.repos.getRelease({
-                ...context.repo,
-                release_id: release.data.id
-              })
-              if (
-                metadata.data.draft !== true ||
-                metadata.data.tag_name !== tag ||
-                !(metadata.data.body || '').includes(marker) ||
-                metadata.data.target_commitish !== context.sha
-              ) throw new Error('Draft metadata verification failed; retaining temporary artifact.')
-              const listed = await github.paginate(github.rest.repos.listReleaseAssets, {
-                ...context.repo,
-                release_id: release.data.id,
-                per_page: 100
-              })
-              const uploaded = listed.filter(asset => assets.some(expected =>
-                expected.name === asset.name && expected.size === asset.size))
-              const verified = uploaded.length === assets.length &&
-                assets.every(expected => uploaded.some(actual =>
-                  actual.name === expected.name && actual.size === expected.size))
-              if (assets.length && !verified) throw new Error('Draft asset verification failed; retaining temporary artifact.')
-              if (hasArtifact) {
-                try {
-                  await github.rest.actions.deleteArtifact({
-                    ...context.repo,
-                    artifact_id: artifactId
-                  })
-                  artifactStatus = 'deleted after asset verification'
-                } catch (error) {
-                  artifactStatus = 'retained; deletion failed'
-                  core.setFailed(`Draft assets verified; artifact deletion failed and artifact remains. ${error.message}`)
-                }
-              }
-              await writeSummary()
-            } catch (error) {
-              artifactStatus = hasArtifact ? 'retained; draft verification failed' : 'none'
-              await writeSummary()
-              core.setFailed(`Draft created; metadata/assets were not verified. ${hasArtifact ? 'Artifact retained.' : 'No artifact existed.'} ${error.message}`)
-            }
+          script: return require('./.datarose/scripts/release/preview-release.cjs')({github, context, core})
 
   production-release:
-    needs: npm-packages
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && needs.npm-packages.result == 'success' }}
+    needs: [npm-packages, publish-npm]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && needs.publish-npm.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: write
     steps:
+      - name: Checkout release helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .datarose/scripts/release/production-release.cjs
+          sparse-checkout-cone-mode: false
+
       - name: Download published tarballs
         id: download
         if: ${{ needs.npm-packages.outputs.artifact_id != '' }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         continue-on-error: true
         with:
           artifact-ids: ${{ needs.npm-packages.outputs.artifact_id }}
@@ -304,187 +207,10 @@ jobs:
           merge-multiple: true
 
       - name: Publish GitHub release
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
           RELEASE_VERSION: ${{ needs.npm-packages.outputs.version }}
           ARTIFACT_DOWNLOAD_RESULT: ${{ steps.download.outcome }}
           ARTIFACT_ID: ${{ needs.npm-packages.outputs.artifact_id }}
         with:
-          script: |
-            const fs = require('fs')
-            const path = require('path')
-            const crypto = require('crypto')
-            const marker = '<!-- datarose:production-release:v1 -->'
-            const version = process.env.RELEASE_VERSION || ''
-            const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/
-            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
-            const artifactId = Number(process.env.ARTIFACT_ID)
-            const prerelease = version.includes('-')
-            const tag = `v${version}`
-            if (!versionPattern.test(version)) {
-              core.setFailed(`No exact published version was provided; artifact ${process.env.ARTIFACT_ID || '(none)'} retained.`)
-              return
-            }
-            if (!Number.isSafeInteger(artifactId) || artifactId < 1) {
-              core.setFailed('No valid transport artifact id was provided; no artifact was deleted.')
-              return
-            }
-            if (process.env.ARTIFACT_DOWNLOAD_RESULT !== 'success') {
-              core.setFailed(`Artifact ${artifactId} download failed; the artifact is retained.`)
-              return
-            }
-            const assets = fs.readdirSync('release-assets', { withFileTypes: true })
-              .filter(entry => entry.isFile() && entry.name.endsWith('.tgz'))
-              .map(entry => {
-                const file = path.join('release-assets', entry.name)
-                const data = fs.readFileSync(file)
-                return {
-                  file,
-                  name: entry.name,
-                  size: data.length,
-                  digest: `sha256:${crypto.createHash('sha256').update(data).digest('hex')}`
-                }
-              })
-            if (assets.length === 0) {
-              core.setFailed(`Artifact ${artifactId} contains no release archives; the artifact is retained.`)
-              return
-            }
-            const body = [
-              marker,
-              `Published from ${runUrl}.`,
-              '',
-              `Version: ${version}`,
-              `Source commit: ${context.sha}`,
-              '',
-              `Archives (${assets.length}): ${assets.map(asset => asset.name).join(', ')}`
-            ].join('\n')
-            const digestOf = (asset) =>
-              typeof asset.digest === 'string' && /^sha256:[0-9a-f]{64}$/.test(asset.digest)
-                ? asset.digest
-                : null
-            const listAssets = async (releaseId) =>
-              github.paginate(github.rest.repos.listReleaseAssets, {
-                ...context.repo,
-                release_id: releaseId,
-                per_page: 100
-              })
-            const checkAssets = async (releaseId, allowMissing = false) => {
-              const expected = new Map(assets.map(asset => [asset.name, asset]))
-              const found = new Set()
-              for (const actual of await listAssets(releaseId)) {
-                const asset = expected.get(actual.name)
-                if (!asset) throw new Error(`Release has unrelated asset ${actual.name}`)
-                if (found.has(actual.name)) throw new Error(`Release has duplicate asset ${actual.name}`)
-                found.add(actual.name)
-                if (actual.size !== asset.size) throw new Error(`${actual.name} size mismatch`)
-                const digest = digestOf(actual)
-                if (digest === null || digest !== asset.digest) {
-                  throw new Error(`${actual.name} digest mismatch or missing`)
-                }
-              }
-              const missing = assets.filter(asset => !found.has(asset.name))
-              if (!allowMissing && missing.length) {
-                throw new Error(`Release is missing assets: ${missing.map(asset => asset.name).join(', ')}`)
-              }
-              return missing
-            }
-            const checkTag = async () => {
-              try {
-                const ref = await github.rest.git.getRef({
-                  ...context.repo,
-                  ref: `tags/${tag}`
-                })
-                if (ref.data.object.type !== 'commit' || ref.data.object.sha !== context.sha) {
-                  throw new Error(`Tag ${tag} does not point at source commit ${context.sha}`)
-                }
-                return true
-              } catch (error) {
-                if (error.status === 404) return false
-                throw error
-              }
-            }
-            try {
-              const matches = (await github.paginate(github.rest.repos.listReleases, {
-                ...context.repo,
-                per_page: 100
-              })).filter(candidate => candidate.tag_name === tag)
-              if (matches.length > 1) throw new Error(`Multiple releases use tag ${tag}`)
-              let release = matches[0] || null
-              const tagExists = await checkTag()
-              if (release === null) {
-                if (tagExists) {
-                  throw new Error(`Tag ${tag} already exists without an owned release; refusing to overwrite it`)
-                }
-                release = (
-                  await github.rest.repos.createRelease({
-                    ...context.repo,
-                    tag_name: tag,
-                    target_commitish: context.sha,
-                    name: tag,
-                    body,
-                    draft: true,
-                    prerelease,
-                    make_latest: 'false'
-                  })
-                ).data
-              } else {
-                if (!(release.body || '').includes(marker)) {
-                  throw new Error(`Release ${tag} is not owned by this workflow; refusing to modify it`)
-                }
-                if (release.target_commitish !== context.sha) {
-                  throw new Error(`Release ${tag} targets ${release.target_commitish}, not ${context.sha}`)
-                }
-                if (release.prerelease !== prerelease) {
-                  throw new Error(`Release ${tag} has a different prerelease identity`)
-                }
-              }
-              if (!release.draft && !tagExists) throw new Error(`Published release ${tag} has no matching tag`)
-              const missing = release.draft ? await checkAssets(release.id, true) : []
-              for (const asset of missing) {
-                await github.rest.repos.uploadReleaseAsset({
-                  ...context.repo,
-                  release_id: release.id,
-                  name: asset.name,
-                  data: fs.readFileSync(asset.file),
-                  headers: {
-                    'content-type': 'application/gzip',
-                    'content-length': asset.size
-                  }
-                })
-              }
-              await checkAssets(release.id)
-              if (release.draft) {
-                release = (
-                  await github.rest.repos.updateRelease({
-                    ...context.repo,
-                    release_id: release.id,
-                    draft: false,
-                    prerelease,
-                    make_latest: prerelease ? 'false' : 'true'
-                  })
-                ).data
-              }
-              const published = (
-                await github.rest.repos.getRelease({
-                  ...context.repo,
-                  release_id: release.id
-                })
-              ).data
-              if (
-                published.draft !== false ||
-                published.tag_name !== tag ||
-                published.prerelease !== prerelease ||
-                published.target_commitish !== context.sha ||
-                !(published.body || '').includes(marker)
-              ) {
-                throw new Error('Published release metadata verification failed')
-              }
-              if (!(await checkTag())) throw new Error(`Published tag ${tag} is missing`)
-              await checkAssets(release.id)
-              await github.rest.actions.deleteArtifact({
-                ...context.repo,
-                artifact_id: artifactId
-              })
-            } catch (error) {
-              core.setFailed(`Release publication failed; artifact ${artifactId} retained. ${error.message}`)
-            }
+          script: return require('./.datarose/scripts/release/production-release.cjs')({github, context, core})

@@ -5,36 +5,12 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import vm from 'node:vm'
 
 const require = createRequire(import.meta.url)
-
+const productionRelease = require('../scripts/release/production-release.cjs')
 const root = path.resolve(import.meta.dirname, '../..')
 const marker = '<!-- datarose:production-release:v1 -->'
 const sourceSha = 'a'.repeat(40)
-
-function inlineScript() {
-  const lines = readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8').split('\n')
-  const blocks = []
-  let block = null
-  for (const line of lines) {
-    if (block === null && line === '          script: |') {
-      block = []
-      continue
-    }
-    if (block !== null) {
-      if (line === '' || line.startsWith('            ')) block.push(line.slice(12))
-      else {
-        blocks.push(block.join('\n'))
-        block = null
-      }
-    }
-  }
-  if (block !== null) blocks.push(block.join('\n'))
-  const script = blocks.find((candidate) => candidate.includes(marker))
-  assert.ok(script, 'production release inline script missing')
-  return script
-}
 
 const sha256 = (value) => `sha256:${createHash('sha256').update(value).digest('hex')}`
 const ownedDraft = (overrides = {}) => ({
@@ -164,7 +140,7 @@ async function run(options = {}) {
   const previous = process.cwd()
   process.chdir(directory)
   try {
-    await new vm.Script(`(async () => {\n${inlineScript()}\n})()`).runInNewContext({
+    await productionRelease({
       github: setup.github,
       core: {
         setFailed: (message) => setup.failures.push(message),
@@ -175,9 +151,7 @@ async function run(options = {}) {
         serverUrl: 'https://github.test',
         sha: sourceSha,
       },
-      process: { env: setup.env },
-      require,
-      console,
+      env: setup.env,
     })
   } finally {
     process.chdir(previous)
@@ -256,6 +230,21 @@ test('rejects ambiguous releases for the same tag', async () => {
   assert.equal(calls(setup, 'updateRelease').length, 0)
   assert.equal(calls(setup, 'deleteArtifact').length, 0)
   assert.equal(setup.failures.length, 1)
+})
+
+test('only the manual master publisher receives npm OIDC access', () => {
+  const workflow = readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8')
+  const publisher = workflow.split('\n  publish-npm:')[1].split('\n  draft-preview:')[0]
+  assert.equal(workflow.match(/id-token: write/g)?.length, 1)
+  assert.match(publisher, /id-token: write/)
+  assert.ok(
+    publisher.includes(
+      "github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/master'",
+    ),
+  )
+  assert.match(publisher, /artifact-ids: \$\{\{ needs\.npm-packages\.outputs\.artifact_id \}\}/)
+  assert.doesNotMatch(publisher, /pnpm install|run build|contents: write/)
+  assert.match(workflow, /needs\.publish-npm\.result == 'success'/)
 })
 
 test('downloads only the published artifact into a flat directory', () => {
