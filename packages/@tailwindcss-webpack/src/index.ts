@@ -1,5 +1,10 @@
 import QuickLRU from '@alloc/quick-lru'
 import {
+  createDoctorReporter,
+  formatFinding,
+  type DoctorReporter,
+} from '@datarose/tailwindcss-doctor'
+import {
   compile,
   env,
   Features,
@@ -28,6 +33,13 @@ export interface LoaderOptions {
    * Optimize and minify the output CSS.
    */
   optimize?: boolean | { minify?: boolean }
+
+  /**
+   * Report class conflicts as build warnings.
+   *
+   * Defaults to `true`. Warnings never fail the build.
+   */
+  doctor?: boolean
 }
 
 interface CacheEntry {
@@ -37,12 +49,14 @@ interface CacheEntry {
   scanner: null | Scanner
   candidates: Set<string>
   fullRebuildPaths: string[]
+  doctor: DoctorReporter | null
+  warn: (message: string) => void
 }
 
 const cache = new QuickLRU<string, CacheEntry>({ maxSize: 50 })
 
 function getCacheKey(resourceId: string, opts: LoaderOptions): string {
-  return `${resourceId}:${opts.base ?? ''}:${JSON.stringify(opts.optimize)}`
+  return `${resourceId}:${opts.base ?? ''}:${JSON.stringify(opts.optimize)}:${opts.doctor !== false}`
 }
 
 function getContextFromCache(resourceId: string, opts: LoaderOptions): CacheEntry {
@@ -55,6 +69,8 @@ function getContextFromCache(resourceId: string, opts: LoaderOptions): CacheEntr
     scanner: null,
     candidates: new Set<string>(),
     fullRebuildPaths: [],
+    doctor: null,
+    warn: () => {},
   }
   cache.set(key, entry)
   return entry
@@ -92,6 +108,7 @@ export default async function tailwindLoader(
 
   try {
     let context = getContextFromCache(resourceId, options)
+    context.warn = (message) => this.emitWarning(new Error(message))
     let inputBasePath = path.dirname(path.resolve(inputFile))
 
     // Whether this is the first build or not
@@ -296,6 +313,19 @@ export default async function tailwindLoader(
     DEBUG && I.start('Build utilities')
     let css = compiler.build([...context.candidates])
     DEBUG && I.end('Build utilities')
+
+    if (options.doctor !== false) {
+      DEBUG && I.start('Report class conflicts')
+      context.doctor ??= createDoctorReporter({
+        designSystem: compiler.__unstable__designSystem,
+        files: () => context.scanner?.files ?? [],
+        onFinding: (finding) => context.warn(formatFinding(finding)),
+        cwd: base,
+      })
+      context.doctor.setDesignSystem(compiler.__unstable__designSystem)
+      await context.doctor.update()
+      DEBUG && I.end('Report class conflicts')
+    }
 
     // Optionally optimize the output
     let result = css

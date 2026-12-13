@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@alloc/quick-lru": "^5.2.0",
+    "@datarose/tailwindcss-doctor": "workspace:*",
     "@tailwindcss/node": "workspace:*",
     "@tailwindcss/oxide": "workspace:*",
     "postcss": "catalog:",

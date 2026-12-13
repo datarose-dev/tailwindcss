@@ -50,6 +50,14 @@ It scans quoted class groups and CSS `@apply` lists and returns `Finding[]`. The
 design system may come from `compile(...).__unstable__designSystem` or
 `__unstable__loadDesignSystem(...)`.
 
+`createDoctorReporter({ designSystem, files, readFile?, onFinding })` keeps the
+stateful watch behavior for integrations. It stats each file, reads only files
+whose mtime or size changed, deduplicates findings, replaces a file's findings
+when it is re-analyzed, and drops deleted files. Read and analysis errors are
+passed to `onError` and never thrown, so a doctor failure cannot fail a build.
+Pass the compiler's design system and the scanner's file list to report
+conflicts from Vite, PostCSS, webpack, or the CLI.
+
 `formatText(findings)` renders one line per finding. `formatJson(findings)`
 returns a stable JSON report with `schemaVersion` and a severity summary.
 `scanSource`, `analyzeGroups`, and the `Finding` types are also exported for

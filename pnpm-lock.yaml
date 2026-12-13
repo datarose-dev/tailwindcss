@@ -308,6 +308,9 @@ importers:
       '@alloc/quick-lru':
         specifier: ^5.2.0
         version: 5.2.0
+      '@datarose/tailwindcss-doctor':
+        specifier: workspace:*
+        version: link:../@datarose-tailwindcss-doctor
       '@tailwindcss/node':
         specifier: workspace:*
         version: link:../@tailwindcss-node
@@ -495,6 +498,9 @@ importers:
 
   packages/@tailwindcss-vite:
     dependencies:
+      '@datarose/tailwindcss-doctor':
+        specifier: workspace:*
+        version: link:../@datarose-tailwindcss-doctor
       '@tailwindcss/node':
         specifier: workspace:*
         version: link:../@tailwindcss-node
@@ -517,6 +523,9 @@ importers:
       '@alloc/quick-lru':
         specifier: ^5.2.0
         version: 5.2.0
+      '@datarose/tailwindcss-doctor':
+        specifier: workspace:*
+        version: link:../@datarose-tailwindcss-doctor
       '@rspack/core':
         specifier: ^1.0.0 || ^2.0.0
         version: 2.0.2(@swc/helpers@0.5.15)
