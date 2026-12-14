@@ -234,6 +234,12 @@ importers:
         specifier: ^2.9.0
         version: 2.9.0
 
+  packages/@datarose-tailwindcss-doctor:
+    dependencies:
+      tailwindcss:
+        specifier: workspace:*
+        version: link:../tailwindcss
+
   packages/@tailwindcss-browser:
     devDependencies:
       h3:
