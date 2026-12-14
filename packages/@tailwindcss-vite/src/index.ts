@@ -1,4 +1,9 @@
 import {
+  createDoctorReporter,
+  formatFinding,
+  type DoctorReporter,
+} from '@datarose/tailwindcss-doctor'
+import {
   compile,
   env,
   Features,
@@ -40,6 +45,13 @@ export type PluginOptions = {
         include?: string[]
         exclude?: string[]
       }
+
+  /**
+   * Report class conflicts as build warnings.
+   *
+   * Defaults to `true`. Warnings never fail the build.
+   */
+  doctor?: boolean
 }
 
 function createCustomResolver(
@@ -235,6 +247,7 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
           obfuscateMapping.set(from, to)
         }
       },
+      opts.doctor !== false,
     )
   }
 
@@ -292,7 +305,13 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
             roots.set(id, root)
           }
 
-          let result = await root.generate(src, (file) => this.addWatchFile(file), I)
+          let result = await root.generate(
+            src,
+            (file) => this.addWatchFile(file),
+            I,
+            null,
+            (message) => this.warn(message),
+          )
           if (!result) {
             roots.delete(id)
             return
@@ -375,6 +394,7 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
             watching ? (file) => this.addWatchFile(file) : null,
             I,
             watching ? null : scannedCandidates,
+            (message) => this.warn(message),
           )
           if (!result) {
             roots.delete(id)
@@ -494,6 +514,10 @@ class Root {
   // The lazily-initialized Tailwind scanner.
   private scanner?: Scanner
 
+  // Class conflict reporting state, shared across rebuilds of this root.
+  private doctorReporter?: DoctorReporter
+  private doctorWarn?: (message: string) => void
+
   // List of all candidates that were being returned by the root scanner during
   // the lifetime of the root.
   private candidates: Set<string> = new Set<string>()
@@ -518,6 +542,7 @@ class Root {
     private obfuscateOption:
       false | { key?: string; include?: string[]; exclude?: string[] } | undefined,
     private onObfuscateMapping: (mapping: Map<string, string>) => void,
+    private doctor: boolean,
   ) {}
 
   // Generate the CSS for the root file. This can return false if the file is
@@ -527,6 +552,7 @@ class Root {
     _addWatchFile: ((file: string) => void) | null,
     I: Instrumentation,
     scannedCandidates: Map<string, string[]> | null = null,
+    warn?: (message: string) => void,
   ): Promise<
     | {
         code: string
@@ -686,6 +712,20 @@ class Root {
         }
       }
       DEBUG && I.end('Register dependency messages')
+    }
+
+    if (this.doctor) {
+      DEBUG && I.start('Report class conflicts')
+      this.doctorWarn = warn
+      this.doctorReporter ??= createDoctorReporter({
+        designSystem: this.compiler.__unstable__designSystem,
+        files: () => this.scanner?.files ?? [],
+        onFinding: (finding) => this.doctorWarn?.(formatFinding(finding)),
+        cwd: this.base,
+      })
+      this.doctorReporter.setDesignSystem(this.compiler.__unstable__designSystem)
+      await this.doctorReporter.update()
+      DEBUG && I.end('Report class conflicts')
     }
 
     DEBUG && I.start('Build CSS')

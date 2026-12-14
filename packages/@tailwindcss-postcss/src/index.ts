@@ -1,5 +1,10 @@
 import QuickLRU from '@alloc/quick-lru'
 import {
+  createDoctorReporter,
+  formatFinding,
+  type DoctorReporter,
+} from '@datarose/tailwindcss-doctor'
+import {
   compileAst,
   env,
   Features,
@@ -31,11 +36,13 @@ interface CacheEntry {
   // Whether a build of this stylesheet succeeded in this process, so there is
   // a last known-good output to serve when a rebuild fails.
   hasBuilt: boolean
+  doctor: DoctorReporter | null
+  warn: (message: string) => void
 }
 const cache = new QuickLRU<string, CacheEntry>({ maxSize: 50 })
 
 function getContextFromCache(postcss: Postcss, inputFile: string, opts: PluginOptions): CacheEntry {
-  let key = `${inputFile}:${opts.base ?? ''}:${JSON.stringify(opts.optimize)}:${opts.transformAssetUrls ?? true}`
+  let key = `${inputFile}:${opts.base ?? ''}:${JSON.stringify(opts.optimize)}:${opts.transformAssetUrls ?? true}:${opts.doctor !== false}`
   if (cache.has(key)) return cache.get(key)!
   let entry = {
     mtimes: new Map<string, number>(),
@@ -49,6 +56,8 @@ function getContextFromCache(postcss: Postcss, inputFile: string, opts: PluginOp
 
     fullRebuildPaths: [] as string[],
     hasBuilt: false,
+    doctor: null,
+    warn: () => {},
   }
   cache.set(key, entry)
   return entry
@@ -73,12 +82,20 @@ export type PluginOptions = {
    * Defaults to `true`.
    */
   transformAssetUrls?: boolean
+
+  /**
+   * Report class conflicts as build warnings.
+   *
+   * Defaults to `true`. Warnings never fail the build.
+   */
+  doctor?: boolean
 }
 
 function tailwindcss(opts: PluginOptions = {}): AcceptedPlugin {
   let base = opts.base ?? process.cwd()
   let optimize = opts.optimize ?? process.env.NODE_ENV === 'production'
   let shouldRewriteUrls = opts.transformAssetUrls ?? true
+  let doctorEnabled = opts.doctor !== false
 
   return {
     postcssPlugin: '@tailwindcss/postcss',
@@ -122,6 +139,7 @@ function tailwindcss(opts: PluginOptions = {}): AcceptedPlugin {
           }
 
           let context = getContextFromCache(postcss, inputFile, opts)
+          context.warn = (message) => result.warn(message, { plugin: '@tailwindcss/postcss' })
           let inputBasePath = inputFile ? path.dirname(path.resolve(inputFile)) : base
 
           // Whether this is the first build or not, if it is, then we can
@@ -387,6 +405,19 @@ function tailwindcss(opts: PluginOptions = {}): AcceptedPlugin {
             root.raws.indent = '  '
             context.hasBuilt = true
             DEBUG && I.end('Update PostCSS AST')
+
+            if (doctorEnabled) {
+              DEBUG && I.start('Report class conflicts')
+              context.doctor ??= createDoctorReporter({
+                designSystem: compiler.__unstable__designSystem,
+                files: () => context.scanner?.files ?? [],
+                onFinding: (finding) => context.warn(formatFinding(finding)),
+                cwd: base,
+              })
+              context.doctor.setDesignSystem(compiler.__unstable__designSystem)
+              await context.doctor.update()
+              DEBUG && I.end('Report class conflicts')
+            }
 
             DEBUG && I.end(`[@tailwindcss/postcss] ${relative(base, inputFile)}`)
           } catch (error) {

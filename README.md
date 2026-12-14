@@ -17,6 +17,7 @@ Jump to [Get started](#get-started) for installation, or read [How it differs fr
   - [PostCSS](#postcss)
   - [CLI](#cli)
 - [Usage](#usage)
+  - [Class conflict reporting](#class-conflict-reporting)
   - [Class name obfuscation](#class-name-obfuscation)
   - [Stable keys](#stable-keys)
   - [JavaScript API](#javascript-api)
@@ -115,6 +116,35 @@ Pass `--no-doctor` to disable the reporting, or `--silent` to suppress the
 warnings.
 
 ## Usage
+
+### Class conflict reporting
+
+The Vite, PostCSS, and webpack plugins report class conflicts as build warnings. Reporting reuses the compiler's design system and the scanner's file list, reads only changed files after the first pass, and never fails the build or changes its exit code. Property conflicts are reported as `warning` severity.
+
+Reporting is enabled by default. Disable it with the plugin's `doctor` option:
+
+```ts
+tailwindcss({ doctor: false })
+```
+
+```js
+// postcss.config.mjs
+export default {
+  plugins: {
+    '@datarose/tailwindcss-postcss': { doctor: false },
+  },
+}
+```
+
+```js
+// webpack.config.js
+{
+  loader: '@datarose/tailwindcss-webpack',
+  options: { doctor: false },
+}
+```
+
+The CLI reports the same findings during `--watch`; use `--no-doctor` there.
 
 ### Class name obfuscation
 

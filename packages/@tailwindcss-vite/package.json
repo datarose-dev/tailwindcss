@@ -28,6 +28,7 @@
     }
   },
   "dependencies": {
+    "@datarose/tailwindcss-doctor": "workspace:*",
     "@tailwindcss/node": "workspace:*",
     "@tailwindcss/oxide": "workspace:*",
     "tailwindcss": "workspace:*"
