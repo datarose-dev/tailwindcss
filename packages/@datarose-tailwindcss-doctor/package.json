@@ -1,6 +1,6 @@
 {
   "name": "@datarose/tailwindcss-doctor",
-  "version": "4.3.5",
+  "version": "4.3.6-datarose.3",
   "description": "Static analysis for Tailwind CSS class groups.",
   "license": "AGPL-3.0-or-later",
   "repository": {
