@@ -410,7 +410,14 @@ function tailwindcss(opts: PluginOptions = {}): AcceptedPlugin {
               DEBUG && I.start('Report class conflicts')
               context.doctor ??= createDoctorReporter({
                 designSystem: compiler.__unstable__designSystem,
-                files: () => context.scanner?.files ?? [],
+                files: () => {
+                  let files = new Set(context.scanner?.files ?? [])
+                  if (inputFile) files.add(inputFile)
+                  for (let file of context.fullRebuildPaths) {
+                    if (/\.css$/i.test(file)) files.add(file)
+                  }
+                  return [...files]
+                },
                 onFinding: (finding) => context.warn(formatFinding(finding)),
                 cwd: base,
               })

@@ -1,5 +1,6 @@
+import { analyzeCss, type CssAnalyzeOptions } from './css'
 import { analyzeLint } from './lint'
-import { scanSourceDetails, type ClassGroup } from './scanner'
+import { scanSourceDetails, type ClassGroup, type ClassToken } from './scanner'
 import type { DesignSystem, Finding } from './types'
 
 export interface Source {
@@ -7,24 +8,74 @@ export interface Source {
   source: string
 }
 
+export interface AnalyzeOptions extends CssAnalyzeOptions {}
+
+export interface SourceAnalysis {
+  findings: Finding[]
+  usedVariables: Set<string>
+}
+
 /**
  * Analyze already-read sources with an existing design system.
  *
  * Integrations own discovery and reading. This function only scans class
- * groups, class tokens and CSS directives, so CSS is never parsed and files
- * are never globbed here.
+ * groups, class tokens and CSS source text, so files are never globbed here.
+ * Optional callbacks let integrations resolve and check CSS `@source` paths.
  */
-export function analyzeSources(designSystem: DesignSystem, sources: Source[]): Finding[] {
-  let groups: ClassGroup[] = []
+export function analyzeSources(
+  designSystem: DesignSystem,
+  sources: Source[],
+  options: AnalyzeOptions = {},
+): Finding[] {
   let findings: Finding[] = []
+  let usedVariables = new Set<string>()
+  let sourceFindings: Finding[] = []
   for (let source of sources) {
-    let scan = scanSourceDetails(source.source, designSystem, source.file)
-    groups.push(...scan.groups)
-    findings.push(...analyzeLint(designSystem, source.file, source.source, scan.tokens))
+    let result = analyzeSource(designSystem, source)
+    sourceFindings.push(...result.findings)
+    for (let variable of result.usedVariables) usedVariables.add(variable)
   }
-  findings.push(...analyzeGroups(designSystem, groups))
+  findings.push(...sourceFindings)
+  findings.push(...analyzeCss(designSystem, sources, usedVariables, options))
   sortFindings(findings)
   return findings
+}
+
+/**
+ * Analyze one already-read source. Used by the stateful reporter so unchanged
+ * class files are not scanned again on every rebuild.
+ */
+export function analyzeSource(designSystem: DesignSystem, source: Source): SourceAnalysis {
+  let scan = scanSourceDetails(source.source, designSystem, source.file)
+  let findings = analyzeLint(designSystem, source.file, source.source, scan.tokens)
+  findings.push(...analyzeGroups(designSystem, scan.groups))
+  sortFindings(findings)
+  return {
+    findings,
+    usedVariables: collectUsedVariables(designSystem, scan.tokens),
+  }
+}
+
+function collectUsedVariables(designSystem: DesignSystem, tokens: ClassToken[]): Set<string> {
+  let variables = new Set<string>()
+  let seen = new Set<string>()
+  for (let token of tokens) {
+    if (seen.has(token.value)) continue
+    seen.add(token.value)
+    for (let candidate of designSystem.parseCandidate(token.value)) {
+      let ast = designSystem.compileAstNodes(candidate)
+      if (ast.length === 0) continue
+      let declarations = collectDeclarations(ast.map((entry) => entry.node))
+      for (let values of declarations.values()) {
+        for (let value of values) {
+          for (let match of value.matchAll(/(?<![A-Za-z0-9_-])var\(\s*(--[A-Za-z0-9_-]+)/g)) {
+            variables.add(match[1])
+          }
+        }
+      }
+    }
+  }
+  return variables
 }
 
 type Candidate = ReturnType<DesignSystem['parseCandidate']>[number]

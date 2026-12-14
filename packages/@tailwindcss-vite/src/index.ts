@@ -719,7 +719,15 @@ class Root {
       this.doctorWarn = warn
       this.doctorReporter ??= createDoctorReporter({
         designSystem: this.compiler.__unstable__designSystem,
-        files: () => this.scanner?.files ?? [],
+        files: () => {
+          let files = new Set(this.scanner?.files ?? [])
+          let input = idToPath(this.id)
+          if (input) files.add(input)
+          for (let file of this.buildDependencies.keys()) {
+            if (/\.css$/i.test(file)) files.add(file)
+          }
+          return [...files]
+        },
         onFinding: (finding) => this.doctorWarn?.(formatFinding(finding)),
         cwd: this.base,
       })

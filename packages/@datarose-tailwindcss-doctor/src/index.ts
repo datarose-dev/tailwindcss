@@ -1,4 +1,4 @@
-export { analyzeGroups, analyzeSources, type Source } from './engine'
+export { analyzeGroups, analyzeSources, type AnalyzeOptions, type Source } from './engine'
 export { formatFinding, formatJson, formatText } from './report'
 export {
   createDoctorReporter,

@@ -15,6 +15,13 @@ export type Rule =
   | 'used-blocklisted-class'
   | 'recommended-variant-order'
   | 'suggest-canonical-classes'
+  | 'unused-theme-token'
+  | 'undefined-css-variable'
+  | 'duplicate-theme-token'
+  | 'missing-source-path'
+  | 'empty-source-glob'
+  | 'missing-reference'
+  | 'circular-import'
 
 export interface Finding {
   rule: Rule
