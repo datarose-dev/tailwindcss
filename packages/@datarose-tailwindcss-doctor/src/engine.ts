@@ -1,6 +1,5 @@
-import type { DesignSystem } from './design-system'
 import type { ClassGroup } from './scanner'
-import type { Finding } from './types'
+import type { DesignSystem, Finding } from './types'
 
 type Candidate = ReturnType<DesignSystem['parseCandidate']>[number]
 type AstNode = ReturnType<DesignSystem['compileAstNodes']>[number]['node']
@@ -50,7 +49,7 @@ export function analyzeGroups(designSystem: DesignSystem, groups: ClassGroup[]):
 
           findings.push({
             rule: 'property-conflict',
-            severity: 'error',
+            severity: 'warning',
             file: group.file,
             line: group.line,
             group: group.classes.join(' '),

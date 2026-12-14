@@ -20,7 +20,7 @@ export function formatJson(findings: Finding[]): string {
 }
 
 function createReport(findings: Finding[]): Report {
-  let summary = { error: 0, warn: 0, info: 0, total: findings.length }
+  let summary = { error: 0, warning: 0, info: 0, total: findings.length }
 
   for (let finding of findings) {
     summary[finding.severity]++

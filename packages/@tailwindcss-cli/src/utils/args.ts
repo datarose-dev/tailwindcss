@@ -112,7 +112,12 @@ export function args<const T extends Arg>(options: T, argv = process.argv.slice(
     // Try to find the long form `flag`
     {
       let key = flag.slice(2)
-      if (parsed[key] !== undefined) {
+      if (key.startsWith('no-')) {
+        let positive = key.slice(3)
+        if (parsed[positive] !== undefined) {
+          result[flag] = !convertBoolean(parsed[positive])
+        }
+      } else if (parsed[key] !== undefined) {
         result[flag] = convert(parsed[key], type)
       }
     }

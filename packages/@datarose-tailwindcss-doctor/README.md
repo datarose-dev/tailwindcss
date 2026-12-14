@@ -1,6 +1,6 @@
 # @datarose/tailwindcss-doctor
 
-Static analysis for Tailwind CSS class groups. The draft reports two things:
+Static analysis for Tailwind CSS class groups. The engine reports two things:
 
 - two classes in the same group and variant that set the same property to
   different values;
@@ -9,72 +9,51 @@ Static analysis for Tailwind CSS class groups. The draft reports two things:
 It does not simulate the cascade and does not claim which class wins. Generated
 CSS order decides that.
 
-```sh
-npx @datarose/tailwindcss-doctor check --css src/app.css --content "src/**/*.{html,tsx}"
-```
-
 This package is part of the [datarose/tailwindcss](https://github.com/datarose-dev/tailwindcss)
 distribution. It tracks Tailwind CSS 4.x. See the
 [repository README](https://github.com/datarose-dev/tailwindcss#readme) for
 installation, usage, versioning, and limitations.
 
-## Usage
+## Library API
 
-```text
-tailwind-doctor check --css <file> --content <glob> [options]
+The package is a pure library. It does not read files, resolve globs, or parse
+CSS. Integrations own discovery and reading, then pass the sources to the
+engine.
 
-Options:
-  --css <file>       Tailwind CSS entry file
-  --content <glob>   Files to scan (repeatable)
-  --format <format>  Output format: text (default) or json
-  --fail-on <level>  Exit 1 at this severity: error (default), warn, or none
-  -h, --help         Show this help
+`tailwindcss build --watch` uses this API with the compiler's design system and
+the scanner's file list. The standalone CLI and `tailwind-doctor` binary are not
+part of this package.
+
+```ts
+import { analyzeSources, formatText } from '@datarose/tailwindcss-doctor'
+import { compile } from 'tailwindcss'
+
+let compiler = await compile(css, { base })
+let findings = analyzeSources(compiler.__unstable__designSystem, [
+  { file: 'src/App.tsx', source: tsx },
+])
+
+process.stderr.write(formatText(findings))
 ```
 
-Example:
+`analyzeSources(designSystem, sources)` accepts an existing design system and
+already-read sources:
 
-```sh
-tailwind-doctor check \
-  --css app.css \
-  --content "src/**/*.html" \
-  --content "src/**/*.tsx" \
-  --format text \
-  --fail-on error
-```
-
-Text output uses `file:line`:
-
-```text
-src/App.tsx:12 error property-conflict p-2 p-4: `p-2` and `p-4` set `padding` to different values.
-src/App.tsx:18 info equivalent-duplicate p-2 p-[0.5rem]: `p-2` and `p-[0.5rem]` are equivalent utilities.
-```
-
-## Configuration
-
-`doctor.config.json` in the current directory is optional. Command line flags
-win over configuration values.
-
-```json
-{
-  "css": "app.css",
-  "content": ["src/**/*.html", "src/**/*.tsx"],
-  "format": "text",
-  "failOn": "error"
+```ts
+interface Source {
+  file: string
+  source: string
 }
 ```
 
-`content` accepts a string or an array of strings. `failOn` also accepts the
-kebab-case key `"fail-on"`.
+It scans quoted class groups and CSS `@apply` lists and returns `Finding[]`. The
+design system may come from `compile(...).__unstable__designSystem` or
+`__unstable__loadDesignSystem(...)`.
 
-## Exit codes
-
-| Code | Meaning                                                    |
-| ---- | ---------------------------------------------------------- |
-| 0    | No findings at or above `--fail-on` (including clean runs) |
-| 1    | At least one finding at or above `--fail-on`               |
-| 2    | Configuration, file, stylesheet, or runtime error          |
-
-`--fail-on none` always exits 0. Info findings never fail on their own.
+`formatText(findings)` renders one line per finding. `formatJson(findings)`
+returns a stable JSON report with `schemaVersion` and a severity summary.
+`scanSource`, `analyzeGroups`, and the `Finding` types are also exported for
+integration tests.
 
 ## JSON schema
 
@@ -87,7 +66,7 @@ pair, then property.
   "findings": [
     {
       "rule": "property-conflict",
-      "severity": "error",
+      "severity": "warning",
       "file": "src/App.tsx",
       "line": 12,
       "group": "p-2 p-4",
@@ -98,8 +77,8 @@ pair, then property.
     }
   ],
   "summary": {
-    "error": 1,
-    "warn": 0,
+    "error": 0,
+    "warning": 1,
     "info": 0,
     "total": 1
   }
@@ -116,7 +95,8 @@ internally; that value is not part of the public schema.
 
 Two classes in the same quoted class group, with the same variant signature,
 compile declarations for the same CSS property with different values. Severity
-is `error`.
+is `warning`, matching the default IntelliSense `cssConflict` severity. The CLI
+watch reports the warning and keeps watching.
 
 ```html
 <div class="p-2 p-4"></div>
@@ -144,37 +124,45 @@ that happen to be invalid are ignored.
 The scanner extracts quoted strings (single, double, and static template
 literals), splits them on whitespace, and keeps a group only when at least two
 tokens are parseable Tailwind candidates. Template literals containing `${...}`
-are skipped entirely.
+are skipped entirely. This covers `class` and `className` attributes in HTML and
+JSX-like sources.
+
+For `.css` files, the scanner also reads each `@apply` class list as its own
+group. Separate `@apply` at-rules are never compared with each other, so
+`.a { @apply p-2 } .b { @apply p-4 }` does not report a conflict.
 
 This is conservative, but not a JSX or framework parser. A quoted sentence that
 contains two utility-looking words can be treated as a class group. Dynamic
-class construction such as `"p-" + size` is not understood. Use a content glob
-that targets template and class-attribute files, not documentation prose.
+class construction such as `"p-" + size` is not understood. Integrations should
+pass template and class-attribute files, not documentation prose.
 
-Only quoted strings are scanned. Unquoted class attributes and string
-concatenation are out of scope for this draft.
+Known scanner gaps:
+
+- JSX string concatenation is not joined. Each literal in
+  `className={'p-2 ' + 'p-4'}` is scanned on its own, so conflicts that span the
+  concatenated segments can be missed.
+- Vue and Sass `<style>` blocks are not parsed as stylesheets. `@apply` scanning
+  only runs for `.css` files, so `<style lang="sass">` is out of scope.
+
+Unquoted class attributes are out of scope for this draft.
 
 ## Engine notes
 
-The engine uses Tailwind's `__unstable__loadDesignSystem`, `parseCandidate`, and
-`compileAstNodes` APIs. It collects declaration properties and values from the
-compiled AST and pairs candidates only inside their original quoted group and
-only when their variant signatures match. AST nodes for the same variant have the
-same wrapper structure, so declarations are compared directly.
+The engine uses Tailwind's `__unstable__designSystem`, `parseCandidate`,
+`compileAstNodes`, and `canonicalizeCandidates` APIs. It collects declaration
+properties and values from the compiled AST and pairs candidates only inside
+their original quoted group and only when their variant signatures match. AST
+nodes for the same variant have the same wrapper structure, so declarations are
+compared directly.
 
 `__unstable__` is an explicit adapter risk: the API may change between Tailwind
 releases. The package pins `tailwindcss` as a workspace dependency and follows
 the fork's release version.
 
-Stylesheet loading resolves relative CSS imports and the `tailwindcss` (or
-`@datarose/tailwindcss`) package. Other bare packages and `@plugin`/`@config`
-modules are not supported in this draft; they produce a runtime error (exit 2)
-instead of being silently ignored.
-
 ## Limits
 
-This is a design/prototype PR, not the full product. The draft intentionally
-does not implement:
+This is a design/prototype engine, not the full product. It intentionally does
+not implement:
 
 - shorthand overlap (`p-2` vs `pt-4`) or other cascade simulation;
 - baselines or known-safe exceptions;
@@ -186,13 +174,14 @@ does not implement:
 - autofixes.
 
 It also does not prove that a class group is correct. It reports exact property
-conflicts and equivalent duplicates inside quoted groups, and says nothing about
-findings it cannot parse.
+conflicts and equivalent duplicates inside quoted groups and CSS `@apply` lists,
+and says nothing about findings it cannot parse.
 
 ## Phases
 
-1. Draft: quoted-string scanner, exact property conflict, equivalent duplicate,
-   text/JSON output, exit codes, tests.
+1. Draft: quoted-string scanner, CSS `@apply` scanning, exact property conflict,
+   equivalent duplicate, library API, text/JSON formatting, IntelliSense
+   `cssConflict` parity fixtures.
 2. Extractors: framework-aware class extraction and dynamic string handling.
 3. Rules: shorthand overlap, baseline files, severity configuration, unused
    tokens, contrast.

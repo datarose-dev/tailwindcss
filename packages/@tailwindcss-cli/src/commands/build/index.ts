@@ -13,6 +13,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Arg, Result } from '../../utils/args'
 import { Disposables } from '../../utils/disposables'
+import { DoctorReporter } from '../../utils/doctor'
 import {
   eprintln,
   formatDuration,
@@ -77,6 +78,10 @@ export function options() {
     '--silent': {
       type: 'boolean',
       description: 'Suppress non-error output',
+    },
+    '--no-doctor': {
+      type: 'boolean',
+      description: 'Disable class conflict reporting while watching',
     },
   } satisfies Arg
 }
@@ -326,6 +331,21 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
   }
 
   let [compiler, scanner] = await handleError(() => createCompiler(input, I))
+
+  let doctor: DoctorReporter | null = null
+
+  if (args['--watch'] && !args['--no-doctor']) {
+    doctor = new DoctorReporter({
+      designSystem: compiler.__unstable__designSystem,
+      files: () => {
+        let output = args['--output']
+        let map = args['--map']
+        return scanner.files.filter((file) => file !== output && file !== map)
+      },
+      write: args['--silent'] ? () => {} : (chunk) => process.stderr.write(chunk),
+    })
+  }
+
   let cleanupWatchers: (() => Promise<void>)[] = []
   let finishInitialBuild!: () => void
   let initialBuildFinished = new Promise<void>((resolve) => (finishInitialBuild = resolve))
@@ -354,6 +374,12 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
 
         let resolvedFullRebuildPaths = fullRebuildPaths
         let rebuildStrategy = getRebuildStrategy(files, resolvedFullRebuildPaths)
+        let changedFiles =
+          rebuildStrategy.kind === 'incremental'
+            ? rebuildStrategy.changedFiles.flatMap((file) =>
+                file.file === undefined ? [] : [file.file],
+              )
+            : null
 
         // Track the compiled CSS
         let compiledCss = ''
@@ -429,6 +455,7 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
           // No new candidates found which means we don't need to write to
           // disk, and can return early.
           if (newCandidates.length <= 0) {
+            await doctor?.update(changedFiles ?? undefined)
             let end = process.hrtime.bigint()
             if (!args['--silent']) eprintln(`Done in ${formatDuration(end - start)}`)
             return
@@ -446,6 +473,13 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
         }
 
         await write(compiledCss, compiledMap, args, I)
+
+        if (changedFiles !== null) {
+          await doctor?.update(changedFiles)
+        } else {
+          doctor?.setDesignSystem(compiler.__unstable__designSystem)
+          await doctor?.update()
+        }
 
         let end = process.hrtime.bigint()
         if (!args['--silent']) eprintln(`Done in ${formatDuration(end - start)}`)
@@ -526,6 +560,7 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
   }
 
   await write(output, map, args, I)
+  await doctor?.update()
   finishInitialBuild()
 
   let end = process.hrtime.bigint()
@@ -545,6 +580,29 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
       if (!args['--silent']) {
         process.stderr.write(`\r\x1B[2K${dim(`Polling for changes…`)}`)
       }
+    }
+
+    let doctorFiles = new Map<string, string>()
+
+    async function changedFilesForDoctor(files: string[]) {
+      let changed: string[] = []
+      let present = new Set(files)
+
+      for (let file of files) {
+        let stat = await fs.stat(file).catch(() => null)
+        let stamp = stat ? `${stat.mtimeMs}:${stat.size}` : ''
+        if (doctorFiles.get(file) !== stamp) changed.push(file)
+        doctorFiles.set(file, stamp)
+      }
+
+      for (let file of doctorFiles.keys()) {
+        if (!present.has(file)) {
+          changed.push(file)
+          doctorFiles.delete(file)
+        }
+      }
+
+      return changed
     }
 
     async function fullRebuild(I: Instrumentation) {
@@ -580,6 +638,9 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
       }
 
       await write(output, map, args, I)
+
+      doctor?.setDesignSystem(compiler.__unstable__designSystem)
+      await doctor?.update()
     }
 
     if (!args['--silent']) {
@@ -613,6 +674,10 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
       cleanupWatchers.push(async () => cleanupPollingIndicator())
     }
 
+    await changedFilesForDoctor(
+      scanner.scannedFiles.filter((file) => file !== args['--output'] && file !== args['--map']),
+    )
+
     cleanupWatchers.push(
       createPollingWatcher(async () => {
         using I = new Instrumentation()
@@ -634,6 +699,8 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
         if (strategy.kind === 'full') {
           try {
             await fullRebuild(I)
+            doctorFiles.clear()
+            await changedFilesForDoctor(files)
           } catch (err) {
             fullRebuildPaths = backupRebuildPaths
 
@@ -646,9 +713,12 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
           return
         }
 
+        let changed = await changedFilesForDoctor(files)
+
         // No candidates found which means we don't need to write to disk, and
         // can return early.
         if (candidates.length <= 0) {
+          if (changed.length > 0) await doctor?.update(changed)
           if (!args['--silent']) {
             logPollingMessage(`Done in ${formatDuration(process.hrtime.bigint() - start)}`)
           }
@@ -668,6 +738,8 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
         }
 
         await write(output, map, args, I)
+
+        if (changed.length > 0) await doctor?.update(changed)
 
         if (!args['--silent']) {
           logPollingMessage(`Done in ${formatDuration(process.hrtime.bigint() - start)}`)
