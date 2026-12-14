@@ -4,7 +4,17 @@ export type DesignSystem = Awaited<ReturnType<typeof __unstable__loadDesignSyste
 
 export type Severity = 'error' | 'warning' | 'info'
 
-export type Rule = 'property-conflict' | 'equivalent-duplicate'
+export type Rule =
+  | 'property-conflict'
+  | 'equivalent-duplicate'
+  | 'invalid-apply'
+  | 'invalid-variant'
+  | 'invalid-tailwind-directive'
+  | 'deprecated-at-rule'
+  | 'invalid-screen'
+  | 'used-blocklisted-class'
+  | 'recommended-variant-order'
+  | 'suggest-canonical-classes'
 
 export interface Finding {
   rule: Rule
@@ -12,10 +22,11 @@ export interface Finding {
   file: string
   line: number
   group: string
-  classes: [string, string]
+  classes: string[]
   variant: string
   property: string | null
   message: string
+  suggestion?: string
 }
 
 export interface Report {
