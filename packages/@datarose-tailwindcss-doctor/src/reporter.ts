@@ -1,6 +1,8 @@
+import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { analyzeSources as defaultAnalyze, type Source } from './engine'
+import { analyzeCss, isCssFile } from './css'
+import { analyzeSource as defaultAnalyzeSource, type Source } from './engine'
 import type { DesignSystem, Finding } from './types'
 
 export interface DoctorFileStat {
@@ -16,6 +18,8 @@ export interface DoctorReporterOptions {
   readFile?: (file: string) => Promise<string>
   statFile?: (file: string) => Promise<DoctorFileStat | null>
   analyze?: DoctorAnalyze
+  exists?: (path: string) => boolean
+  resolvePath?: (fromFile: string, specifier: string) => string
   onFinding?: (finding: Finding) => void
   onError?: (message: string) => void
   cwd?: string
@@ -27,25 +31,34 @@ export interface DoctorReporter {
 }
 
 /**
- * Track class conflict findings across rebuilds.
+ * Track doctor findings across rebuilds.
  *
  * The reporter only reads files whose mtime or size changed, deduplicates
- * findings, and replaces a file's findings when it is re-analyzed. Read and
- * analysis errors are reported through `onError` and never thrown, so a doctor
- * failure cannot fail a build.
+ * findings, and replaces a file's findings when it is re-analyzed. CSS graph
+ * checks run over the cached CSS sources so changes that affect another file
+ * replace the old findings too. Read and analysis errors are reported through
+ * `onError` and never thrown, so a doctor failure cannot fail a build.
  */
 export function createDoctorReporter(options: DoctorReporterOptions): DoctorReporter {
   let designSystem = options.designSystem
   let readFile = options.readFile ?? ((file: string) => fs.readFile(file, 'utf8'))
   let statFile = options.statFile ?? (options.readFile === undefined ? defaultStatFile : null)
-  let analyze = options.analyze ?? defaultAnalyze
+  let customAnalyze = options.analyze ?? null
   let onFinding = options.onFinding ?? (() => {})
   let onError = options.onError ?? (() => {})
   let cwd = options.cwd ?? process.cwd()
+  let exists = options.exists ?? ((file: string) => existsSync(file))
+  let resolvePath =
+    options.resolvePath ??
+    ((fromFile: string, specifier: string) => path.resolve(cwd, path.dirname(fromFile), specifier))
 
-  let findings = new Map<string, Finding[]>()
-  let seen = new Map<string, string>()
+  let localFindings = new Map<string, Finding[]>()
+  let usageByFile = new Map<string, Set<string>>()
+  let cssSources = new Map<string, Source>()
+  let cssFindings = new Map<string, Finding[]>()
+  let cssDirty = false
   let stamps = new Map<string, string>()
+  let seen = new Set<string>()
 
   function resolveFiles() {
     return typeof options.files === 'function' ? options.files() : options.files
@@ -63,18 +76,56 @@ export function createDoctorReporter(options: DoctorReporterOptions): DoctorRepo
   }
 
   function remove(file: string) {
-    findings.delete(file)
+    localFindings.delete(file)
+    usageByFile.delete(file)
+    cssSources.delete(file)
+    cssFindings.delete(file)
     stamps.delete(file)
-    for (let [key, owner] of seen) {
-      if (owner === file) seen.delete(key)
-    }
+    cssDirty = true
   }
 
   function warn(message: string) {
     onError(message)
   }
 
-  async function updateFile(file: string) {
+  function recomputeCss() {
+    let usedVariables = new Set<string>()
+    for (let variables of usageByFile.values()) {
+      for (let variable of variables) usedVariables.add(variable)
+    }
+    let next = new Map<string, Finding[]>()
+    for (let finding of analyzeCss(designSystem, [...cssSources.values()], usedVariables, {
+      exists,
+      resolvePath,
+    })) {
+      let list = next.get(finding.file)
+      if (list === undefined) next.set(finding.file, (list = []))
+      list.push(finding)
+    }
+    cssFindings = next
+    cssDirty = false
+  }
+
+  function reconcile() {
+    let next = new Map<string, { owner: string; finding: Finding }>()
+    let owners = new Set([...localFindings.keys(), ...cssFindings.keys()])
+    for (let file of owners) {
+      let findings = [...(localFindings.get(file) ?? []), ...(cssFindings.get(file) ?? [])]
+      for (let finding of findings) {
+        let key = findingKey(finding)
+        if (!next.has(key)) next.set(key, { owner: file, finding })
+      }
+    }
+
+    let nextSeen = new Set<string>()
+    for (let [key, entry] of next) {
+      nextSeen.add(key)
+      if (!seen.has(key)) onFinding(entry.finding)
+    }
+    seen = nextSeen
+  }
+
+  async function updateFile(file: string): Promise<void> {
     let name = display(file)
     let stamp: string | null = null
 
@@ -109,37 +160,36 @@ export function createDoctorReporter(options: DoctorReporterOptions): DoctorRepo
       return
     }
 
-    let nextFindings: Finding[]
     try {
-      nextFindings = analyze(designSystem, [{ file: name, source }])
+      if (customAnalyze !== null) {
+        localFindings.set(name, customAnalyze(designSystem, [{ file: name, source }]))
+      } else {
+        let analysis = defaultAnalyzeSource(designSystem, { file: name, source })
+        localFindings.set(name, analysis.findings)
+        usageByFile.set(name, analysis.usedVariables)
+        if (isCssFile(name)) {
+          cssSources.set(name, { file: name, source })
+        } else {
+          cssSources.delete(name)
+        }
+        cssDirty = true
+      }
     } catch (error) {
       warn(`could not analyze ${name}: ${errorMessage(error)}`)
       return
     }
 
-    findings.set(name, nextFindings)
     if (stamp === null) {
       stamps.delete(name)
     } else {
       stamps.set(name, stamp)
-    }
-
-    let nextKeys = new Set(nextFindings.map(findingKey))
-    for (let [key, owner] of seen) {
-      if (owner === name && !nextKeys.has(key)) seen.delete(key)
-    }
-
-    for (let finding of nextFindings) {
-      let key = findingKey(finding)
-      if (seen.has(key)) continue
-      seen.set(key, name)
-      onFinding(finding)
     }
   }
 
   return {
     setDesignSystem(nextDesignSystem) {
       designSystem = nextDesignSystem
+      cssDirty = true
     },
 
     async update(changedFiles) {
@@ -148,7 +198,14 @@ export function createDoctorReporter(options: DoctorReporterOptions): DoctorRepo
 
         if (changedFiles === undefined) {
           let present = new Set(files.map((file) => display(file)))
-          for (let file of new Set([...findings.keys(), ...stamps.keys()])) {
+          let tracked = new Set([
+            ...localFindings.keys(),
+            ...stamps.keys(),
+            ...cssSources.keys(),
+            ...cssFindings.keys(),
+            ...usageByFile.keys(),
+          ])
+          for (let file of tracked) {
             if (!present.has(file)) remove(file)
           }
         }
@@ -156,6 +213,9 @@ export function createDoctorReporter(options: DoctorReporterOptions): DoctorRepo
         for (let file of files) {
           await updateFile(file)
         }
+
+        if (customAnalyze === null && cssDirty) recomputeCss()
+        reconcile()
       } catch (error) {
         warn(`could not analyze sources: ${errorMessage(error)}`)
       }

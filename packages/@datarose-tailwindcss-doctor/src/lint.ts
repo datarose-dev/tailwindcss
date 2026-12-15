@@ -333,6 +333,44 @@ function directiveIndex(match: RegExpMatchArray, name: string): number {
   return (match.index ?? 0) + match[0].indexOf(name)
 }
 
-function maskCssComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\r\n]/g, ' '))
+export function maskCssComments(source: string): string {
+  let out = ''
+  let quote: string | null = null
+  let i = 0
+  while (i < source.length) {
+    let char = source[i]
+    if (quote !== null) {
+      out += char
+      i++
+      if (char === '\\' && i < source.length) {
+        out += source[i]
+        i++
+      } else if (char === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      out += char
+      i++
+      continue
+    }
+    if (char === '/' && source[i + 1] === '*') {
+      out += '  '
+      i += 2
+      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) {
+        out += source[i] === '\n' || source[i] === '\r' ? source[i] : ' '
+        i++
+      }
+      if (i < source.length) {
+        out += '  '
+        i += 2
+      }
+      continue
+    }
+    out += char
+    i++
+  }
+  return out
 }

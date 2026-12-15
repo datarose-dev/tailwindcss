@@ -340,7 +340,12 @@ export async function handle(args: Result<ReturnType<typeof options>>) {
       files: () => {
         let output = args['--output']
         let map = args['--map']
-        return scanner.files.filter((file) => file !== output && file !== map)
+        let files = new Set(scanner.files)
+        if (inputFilePath) files.add(inputFilePath)
+        for (let file of fullRebuildPaths) {
+          if (/\.css$/i.test(file)) files.add(file)
+        }
+        return [...files].filter((file) => file !== output && file !== map)
       },
       write: args['--silent'] ? () => {} : (chunk) => process.stderr.write(chunk),
     })
