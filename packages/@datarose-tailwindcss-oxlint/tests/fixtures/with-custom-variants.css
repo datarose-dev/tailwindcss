@@ -1,0 +1,27 @@
+@import 'tailwindcss';
+
+/*
+ * Project-defined variants whose behaviour is invisible to a list of names.
+ *
+ * `thumb` targets a pseudo-element, so `size-4 thumb:size-4` is NOT a redundant
+ * repetition — the two style different boxes. `child` introduces a combinator,
+ * so it is a reordering barrier: moving a state variant across it changes which
+ * element the selector matches.
+ *
+ * Neither name can appear in a hardcoded list, which is the point: the flags are
+ * derived from the selectors the design system reports for each variant.
+ */
+@custom-variant thumb (&::-webkit-slider-thumb);
+@custom-variant child (& > *);
+
+/*
+ * A variant whose selector names a CLASS. The class itself produces no CSS —
+ * it is a marker the variant binds to, the same shape as `group`/`peer` — so it
+ * has to stay valid for `no-unknown-classes` even though nothing declares it.
+ */
+@custom-variant sidebar-open (&:where(.sidebar-open *));
+
+/* A project breakpoint: a variant the design system registers among `sm`…`2xl`. */
+@theme {
+  --breakpoint-3xl: 120rem;
+}
