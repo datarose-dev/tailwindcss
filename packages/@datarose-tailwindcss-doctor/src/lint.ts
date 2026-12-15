@@ -60,7 +60,9 @@ export function analyzeLint(
       continue
     }
 
-    let canonical = canonicalize(designSystem, token.value)
+    let canonical = needsCanonicalization(token.value)
+      ? canonicalizeCandidate(designSystem, token.value)
+      : null
     if (canonical !== null && canonical !== token.value) {
       findings.push({
         rule: 'suggest-canonical-classes',
@@ -232,11 +234,21 @@ function recommendedVariantOrder(designSystem: DesignSystem, raw: string): strin
   return [...sorted.map((entry) => entry.raw), base].join(':')
 }
 
-function canonicalize(designSystem: DesignSystem, raw: string): string | null {
+export function needsCanonicalization(raw: string): boolean {
+  if (/[\[\]()\\]/.test(raw)) return true
+  let parts = splitCandidate(raw)
+  let base = parts[parts.length - 1].replace(/^!/, '').replace(/!$/, '')
+  if (base === 'order-none' || base === 'break-words' || base === 'overflow-ellipsis') return true
+  if (/^-?(?:start|end)-/.test(base)) return true
+  if (/^bg-gradient-to-(?:t|tr|r|br|b|bl|l|tl)$/.test(base)) return true
+  return /^aspect-\d+\/\d+$/.test(base)
+}
+
+export function canonicalizeCandidate(designSystem: DesignSystem, raw: string): string {
   try {
-    return designSystem.canonicalizeCandidates([raw], { rem: 16 })[0] ?? null
+    return designSystem.canonicalizeCandidates([raw], { rem: 16 })[0] ?? raw
   } catch {
-    return null
+    return raw
   }
 }
 

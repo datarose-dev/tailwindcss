@@ -1,4 +1,4 @@
-import { analyzeLint } from './lint'
+import { analyzeLint, canonicalizeCandidate, needsCanonicalization } from './lint'
 import { scanSourceDetails, type ClassGroup } from './scanner'
 import type { DesignSystem, Finding } from './types'
 
@@ -32,7 +32,6 @@ type AstNode = ReturnType<DesignSystem['compileAstNodes']>[number]['node']
 
 interface ParsedClass {
   raw: string
-  canonical: string
   variant: string
   variantSignature: string
   declarations: Map<string, string[]>
@@ -53,7 +52,7 @@ export function analyzeGroups(designSystem: DesignSystem, groups: ClassGroup[]):
 
         if (a.variantSignature !== b.variantSignature) continue
 
-        if (a.canonical === b.canonical) {
+        if (a.raw === b.raw || isEquivalent(designSystem, a.raw, b.raw)) {
           findings.push({
             rule: 'equivalent-duplicate',
             severity: 'info',
@@ -116,7 +115,6 @@ function parseClass(designSystem: DesignSystem, raw: string): ParsedClass | null
 
     return {
       raw,
-      canonical: canonicalize(designSystem, raw),
       variant: variantLabel(designSystem, candidate),
       variantSignature: variantSignature(designSystem, candidate),
       declarations,
@@ -126,12 +124,10 @@ function parseClass(designSystem: DesignSystem, raw: string): ParsedClass | null
   return null
 }
 
-function canonicalize(designSystem: DesignSystem, raw: string): string {
-  try {
-    return designSystem.canonicalizeCandidates([raw], { rem: 16 })[0] ?? raw
-  } catch {
-    return raw
-  }
+function isEquivalent(designSystem: DesignSystem, a: string, b: string): boolean {
+  if (a === b) return true
+  if (!needsCanonicalization(a) && !needsCanonicalization(b)) return false
+  return canonicalizeCandidate(designSystem, a) === canonicalizeCandidate(designSystem, b)
 }
 
 function variantLabel(designSystem: DesignSystem, candidate: Candidate): string {
