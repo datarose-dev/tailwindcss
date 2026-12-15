@@ -1,4 +1,5 @@
-import { scanSource, type ClassGroup } from './scanner'
+import { analyzeLint, canonicalizeCandidate, needsCanonicalization } from './lint'
+import { scanSourceDetails, type ClassGroup } from './scanner'
 import type { DesignSystem, Finding } from './types'
 
 export interface Source {
@@ -10,17 +11,20 @@ export interface Source {
  * Analyze already-read sources with an existing design system.
  *
  * Integrations own discovery and reading. This function only scans class
- * groups and compares them, so CSS is never parsed and files are never globbed
- * here.
+ * groups, class tokens and CSS directives, so CSS is never parsed and files
+ * are never globbed here.
  */
 export function analyzeSources(designSystem: DesignSystem, sources: Source[]): Finding[] {
-  let groups = []
-
+  let groups: ClassGroup[] = []
+  let findings: Finding[] = []
   for (let source of sources) {
-    groups.push(...scanSource(source.source, designSystem, source.file))
+    let scan = scanSourceDetails(source.source, designSystem, source.file)
+    groups.push(...scan.groups)
+    findings.push(...analyzeLint(designSystem, source.file, source.source, scan.tokens))
   }
-
-  return analyzeGroups(designSystem, groups)
+  findings.push(...analyzeGroups(designSystem, groups))
+  sortFindings(findings)
+  return findings
 }
 
 type Candidate = ReturnType<DesignSystem['parseCandidate']>[number]
@@ -28,7 +32,6 @@ type AstNode = ReturnType<DesignSystem['compileAstNodes']>[number]['node']
 
 interface ParsedClass {
   raw: string
-  canonical: string
   variant: string
   variantSignature: string
   declarations: Map<string, string[]>
@@ -49,7 +52,7 @@ export function analyzeGroups(designSystem: DesignSystem, groups: ClassGroup[]):
 
         if (a.variantSignature !== b.variantSignature) continue
 
-        if (a.canonical === b.canonical) {
+        if (a.raw === b.raw || isEquivalent(designSystem, a.raw, b.raw)) {
           findings.push({
             rule: 'equivalent-duplicate',
             severity: 'info',
@@ -85,15 +88,21 @@ export function analyzeGroups(designSystem: DesignSystem, groups: ClassGroup[]):
     }
   }
 
+  sortFindings(findings)
+
+  return findings
+}
+
+function sortFindings(findings: Finding[]) {
   findings.sort(
     (a, b) =>
       a.file.localeCompare(b.file) ||
       a.line - b.line ||
+      a.rule.localeCompare(b.rule) ||
       a.classes.join(' ').localeCompare(b.classes.join(' ')) ||
-      (a.property ?? '').localeCompare(b.property ?? ''),
+      (a.property ?? '').localeCompare(b.property ?? '') ||
+      a.message.localeCompare(b.message),
   )
-
-  return findings
 }
 
 function parseClass(designSystem: DesignSystem, raw: string): ParsedClass | null {
@@ -106,7 +115,6 @@ function parseClass(designSystem: DesignSystem, raw: string): ParsedClass | null
 
     return {
       raw,
-      canonical: canonicalize(designSystem, raw),
       variant: variantLabel(designSystem, candidate),
       variantSignature: variantSignature(designSystem, candidate),
       declarations,
@@ -116,12 +124,10 @@ function parseClass(designSystem: DesignSystem, raw: string): ParsedClass | null
   return null
 }
 
-function canonicalize(designSystem: DesignSystem, raw: string): string {
-  try {
-    return designSystem.canonicalizeCandidates([raw], { rem: 16 })[0] ?? raw
-  } catch {
-    return raw
-  }
+function isEquivalent(designSystem: DesignSystem, a: string, b: string): boolean {
+  if (a === b) return true
+  if (!needsCanonicalization(a) && !needsCanonicalization(b)) return false
+  return canonicalizeCandidate(designSystem, a) === canonicalizeCandidate(designSystem, b)
 }
 
 function variantLabel(designSystem: DesignSystem, candidate: Candidate): string {
